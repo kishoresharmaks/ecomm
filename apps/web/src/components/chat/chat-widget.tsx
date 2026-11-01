@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LifeBuoy, Lock, Send, X } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -56,7 +57,7 @@ function ChatWidgetInner() {
   const activeConversationQuery = useQuery({
     queryKey: ["my-chat-conversation", activeConversationId, auth.authKey],
     queryFn: () => getMyChatConversation(auth.authHeaders, activeConversationId as string),
-    enabled: Boolean(activeConversationId) && open,
+    enabled: Boolean(activeConversationId) && open && auth.enabled,
     retry: false,
   });
   
@@ -176,7 +177,7 @@ function ChatWidgetInner() {
     },
   });
 
-  if (!chatEnabled || !auth.enabled || pathname.startsWith("/admin") || pathname.startsWith("/finance") || pathname.startsWith("/courier") || pathname.startsWith("/support")) {
+  if (!chatEnabled || pathname.startsWith("/admin") || pathname.startsWith("/finance") || pathname.startsWith("/courier") || pathname.startsWith("/support")) {
     return null;
   }
 
@@ -243,7 +244,9 @@ function ChatWidgetInner() {
           <header className="flex items-center justify-between bg-[#163B5C] px-4 py-3 text-white">
             <div className="min-w-0">
               <p className="text-sm font-black">1HandIndia support chat</p>
-              <p className="truncate text-xs font-semibold text-[#DCE8F2]">Guided help with staff handover</p>
+              <p className="truncate text-xs font-semibold text-[#DCE8F2]">
+                {auth.enabled ? "Guided help with staff handover" : "Realtime customer support"}
+              </p>
             </div>
             <button
               type="button"
@@ -255,116 +258,146 @@ function ChatWidgetInner() {
             </button>
           </header>
 
-          <div className="border-b border-[#E5E7EB] p-3">
-            <div className="grid grid-cols-2 gap-2">
-              {(["ORDER", "PAYMENT", "DELIVERY", requesterType === "SELLER" ? "SELLER" : requesterType === "BUSINESS_BUYER" ? "B2B" : "GENERAL"] as ChatTopic[]).map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => selectTopic(item)}
-                  className={cn(
-                    "min-h-10 rounded-md border px-3 text-xs font-black",
-                    topic === item ? "border-[#ED3500] bg-[#FFF0EC] text-[#B42318]" : "border-[#D8E2EA] text-[#344054]",
-                  )}
-                >
-                  {humanize(item)}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto bg-[#FFFCFB] p-3">
-            {conversationsQuery.isLoading ? <ChatState text="Loading chat history" /> : null}
-            {!activeConversation && !conversationsQuery.isLoading ? (
-              <ChatState text="Start a chat with one short message." />
-            ) : null}
-            {visibleMessages.map((message) => (
-              <ChatBubble
-                key={message.id}
-                mine={message.senderType === "USER"}
-                body={message.body}
-                message={message}
-                onSelectOrder={selectGuidedOrder}
-                onRunAction={(action) => sendGuidedOption(action)}
-              />
-            ))}
-            {activeClosed ? (
-              <div className="my-3 rounded-lg border border-[#C5D8E8] bg-[#EAF1F7] p-3 text-sm font-semibold text-[#163B5C]">
-                <div className="flex items-start gap-2">
-                  <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <p>This chat is closed. Start a new session if you still need help.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={startFreshChat}
-                  className="mt-3 min-h-9 rounded-md bg-[#163B5C] px-3 text-xs font-black text-white"
-                >
-                  Start new chat
-                </button>
+          {!auth.enabled ? (
+            <div className="flex flex-1 flex-col items-center justify-center p-6 text-center bg-[#FFFCFB]">
+              <div className="grid h-16 w-16 place-items-center rounded-full bg-[#FFF0EC] text-[#ED3500]">
+                <LifeBuoy className="h-8 w-8" aria-hidden="true" />
               </div>
-            ) : null}
-            {activeConversation && !visibleMessages.length && !isTerminal(activeConversation.status) ? (
-              <ChatState text={`${activeConversation.subject} is ready. Send a message or talk to staff.`} />
-            ) : null}
-            <div ref={messagesEndRef} />
-          </div>
-
-          {error ? (
-            <p className="border-t border-[#F5B7B7] bg-[#FDECEC] px-3 py-2 text-xs font-semibold text-[#9B1C1C]">
-              {userFacingApiErrorMessage(error)}
-            </p>
-          ) : null}
-
-          <div className="border-t border-[#E5E7EB] p-3">
-            {!activeClosed ? (
-              <div className="mb-2 grid grid-cols-2 gap-2">
-                {guidedOptions(topic, requesterType).map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => sendGuidedOption(option)}
-                    disabled={guidedActionMutation.isPending || handoverMutation.isPending}
-                    className="min-h-10 rounded-md border border-[#D8E2EA] bg-white px-3 py-2 text-left text-xs font-black text-[#163B5C] hover:border-[#ED3500] hover:text-[#B42318] disabled:cursor-not-allowed disabled:bg-[#F2F4F7] disabled:text-[#98A2B3]"
-                  >
-                    {option}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            {activeConversation && !activeClosed ? (
-              <button
-                type="button"
-                onClick={() => handoverMutation.mutate(activeConversation.id)}
-                className="mb-2 inline-flex min-h-9 items-center gap-2 rounded-md border border-[#D8E2EA] px-3 text-xs font-black text-[#163B5C]"
-                disabled={handoverMutation.isPending}
+              <h3 className="mt-4 text-base font-black text-[#101828]">Sign in to start a support chat</h3>
+              <p className="mt-2 text-xs font-medium text-[#667085] leading-relaxed">
+                Connect with our customer care team to get real-time order tracking, delivery assistance, and resolution support.
+              </p>
+              <Link
+                href={`/login?redirect=${encodeURIComponent(pathname)}`}
+                className="mt-6 flex h-11 w-full items-center justify-center rounded-xl bg-[#ED3500] px-4 text-sm font-bold text-white shadow-md hover:bg-[#C92A00] transition"
               >
-                <LifeBuoy className="h-4 w-4" aria-hidden="true" />
-                Talk to staff
-              </button>
-            ) : null}
-            <form onSubmit={submit} className="flex gap-2">
-              <input
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                disabled={activeClosed}
-                placeholder={activeClosed ? "Chat is closed" : activeConversation ? "Type your message" : "How can we help?"}
-                className="min-h-11 flex-1 rounded-md border border-[#D8E2EA] px-3 text-sm font-semibold outline-none focus:border-[#ED3500] disabled:bg-[#F2F4F7] disabled:text-[#667085]"
-              />
-              <Button type="submit" disabled={activeClosed || startMutation.isPending || sendMutation.isPending}>
-                <Send className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </form>
-          </div>
+                Sign In to Chat
+              </Link>
+              <p className="mt-3 text-[11px] font-semibold text-[#98A2B3]">
+                Don&apos;t have an account?{" "}
+                <Link href="/register" className="text-[#ED3500] font-bold underline">
+                  Register
+                </Link>
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="border-b border-[#E5E7EB] p-3">
+                <div className="grid grid-cols-2 gap-2">
+                  {(["ORDER", "PAYMENT", "DELIVERY", requesterType === "SELLER" ? "SELLER" : requesterType === "BUSINESS_BUYER" ? "B2B" : "GENERAL"] as ChatTopic[]).map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => selectTopic(item)}
+                      className={cn(
+                        "min-h-10 rounded-md border px-3 text-xs font-black",
+                        topic === item ? "border-[#ED3500] bg-[#FFF0EC] text-[#B42318]" : "border-[#D8E2EA] text-[#344054]",
+                      )}
+                    >
+                      {humanize(item)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto bg-[#FFFCFB] p-3">
+                {conversationsQuery.isLoading ? <ChatState text="Loading chat history" /> : null}
+                {!activeConversation && !conversationsQuery.isLoading ? (
+                  <ChatState text="Start a chat with one short message." />
+                ) : null}
+                {visibleMessages.map((message) => (
+                  <ChatBubble
+                    key={message.id}
+                    mine={message.senderType === "USER"}
+                    body={message.body}
+                    message={message}
+                    onSelectOrder={selectGuidedOrder}
+                    onRunAction={(action) => sendGuidedOption(action)}
+                  />
+                ))}
+                {activeClosed ? (
+                  <div className="my-3 rounded-lg border border-[#C5D8E8] bg-[#EAF1F7] p-3 text-sm font-semibold text-[#163B5C]">
+                    <div className="flex items-start gap-2">
+                      <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                      <p>This chat is closed. Start a new session if you still need help.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={startFreshChat}
+                      className="mt-3 min-h-9 rounded-md bg-[#163B5C] px-3 text-xs font-black text-white"
+                    >
+                      Start new chat
+                    </button>
+                  </div>
+                ) : null}
+                {activeConversation && !visibleMessages.length && !isTerminal(activeConversation.status) ? (
+                  <ChatState text={`${activeConversation.subject} is ready. Send a message or talk to staff.`} />
+                ) : null}
+                <div ref={messagesEndRef} />
+              </div>
+
+              {error ? (
+                <p className="border-t border-[#F5B7B7] bg-[#FDECEC] px-3 py-2 text-xs font-semibold text-[#9B1C1C]">
+                  {userFacingApiErrorMessage(error)}
+                </p>
+              ) : null}
+
+              <div className="border-t border-[#E5E7EB] p-3">
+                {!activeClosed ? (
+                  <div className="mb-2 grid grid-cols-2 gap-2">
+                    {guidedOptions(topic, requesterType).map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() => sendGuidedOption(option)}
+                        disabled={guidedActionMutation.isPending || handoverMutation.isPending}
+                        className="min-h-10 rounded-md border border-[#D8E2EA] bg-white px-3 py-2 text-left text-xs font-black text-[#163B5C] hover:border-[#ED3500] hover:text-[#B42318] disabled:cursor-not-allowed disabled:bg-[#F2F4F7] disabled:text-[#98A2B3]"
+                      >
+                        {option}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {activeConversation && !activeClosed ? (
+                  <button
+                    type="button"
+                    onClick={() => handoverMutation.mutate(activeConversation.id)}
+                    className="mb-2 inline-flex min-h-9 items-center gap-2 rounded-md border border-[#D8E2EA] px-3 text-xs font-black text-[#163B5C]"
+                    disabled={handoverMutation.isPending}
+                  >
+                    <LifeBuoy className="h-4 w-4" aria-hidden="true" />
+                    Talk to staff
+                  </button>
+                ) : null}
+                <form onSubmit={submit} className="flex gap-2">
+                  <input
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
+                    disabled={activeClosed}
+                    placeholder={activeClosed ? "Chat is closed" : activeConversation ? "Type your message" : "How can we help?"}
+                    className="min-h-11 flex-1 rounded-md border border-[#D8E2EA] px-3 text-sm font-semibold outline-none focus:border-[#ED3500] disabled:bg-[#F2F4F7] disabled:text-[#667085]"
+                  />
+                  <Button type="submit" disabled={activeClosed || startMutation.isPending || sendMutation.isPending}>
+                    <Send className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </form>
+              </div>
+            </>
+          )}
         </section>
       ) : null}
 
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex h-14 w-14 overflow-hidden items-center justify-center rounded-full bg-white shadow-[0_12px_30px_rgba(255,90,31,0.25)] ring-2 ring-[#ff5a1f]/20 hover:ring-[#ff5a1f]/50 transition"
+        className="relative flex h-14 w-14 overflow-hidden items-center justify-center rounded-full bg-white shadow-[0_12px_30px_rgba(255,90,31,0.25)] ring-2 ring-[#ff5a1f]/20 hover:ring-[#ff5a1f]/50 transition"
         aria-label="Open support chat"
       >
         <img src="/brand/1handindia_logo.webp" alt="Support Chat" width={56} height={56} className="h-full w-full object-cover" />
+        <span className="absolute right-1 top-1 flex h-3 w-3">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+          <span className="relative inline-flex h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white" />
+        </span>
       </button>
     </div>
   );
