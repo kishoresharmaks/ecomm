@@ -12,7 +12,7 @@ export default function SsoCallbackScreen() {
 
   useEffect(() => {
     if (!isLoaded) return;
-    router.replace(isSignedIn ? "/" : "/auth/sign-in");
+    router.replace(isSignedIn ? "/(tabs)" : "/auth/sign-in");
   }, [isLoaded, isSignedIn]);
 
   return (

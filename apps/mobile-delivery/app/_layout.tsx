@@ -4,7 +4,7 @@ import { Stack, useRouter, useSegments } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef } from "react";
-import { AppState, Linking, Text } from "react-native";
+import { AppState, Linking, StyleSheet, Text, View } from "react-native";
 import { MobileDeliveryAuthProvider, useMobileDeliveryAuth } from "../src/auth/mobile-delivery-auth-context";
 import { Button, Card, Screen } from "../src/components/screen";
 import { getDeliveryAccess } from "../src/features/delivery/delivery-api";
@@ -108,7 +108,6 @@ function DeliveryRouteGate() {
       auth.enabled &&
       accessQuery.isSuccess &&
       !accessQuery.data.isDeliveryPartner &&
-      !isPublicAuthRoute &&
       !isAccessBlockedRoute
     ) {
       target = "/access-blocked";
@@ -116,7 +115,7 @@ function DeliveryRouteGate() {
       auth.enabled &&
       accessQuery.isSuccess &&
       accessQuery.data.isDeliveryPartner &&
-      isAccessBlockedRoute
+      (isAccessBlockedRoute || isPublicAuthRoute)
     ) {
       target = "/(tabs)";
     }
@@ -142,58 +141,69 @@ function DeliveryRouteGate() {
     router,
   ]);
 
-  // ─── Blocking UI states ───────────────────────────────────────────────────
-  if (versionGate.status === "blocked") {
-    return (
-      <Screen>
-        <Card>
-          <Text style={{ color: "#123A5A", fontSize: 24, fontWeight: "900" }}>Update required</Text>
-          <Text style={{ color: "#6B7280", fontSize: 14, lineHeight: 20 }}>
-            This delivery build is no longer supported. Install the latest app before continuing.
-          </Text>
-          <Text style={{ color: "#6B7280", fontSize: 12 }}>
-            Current build {versionGate.currentVersionCode} / required {versionGate.minimumVersionCode}
-          </Text>
-          <Button title="Open update page" onPress={() => void Linking.openURL(versionGate.updateUrl)} />
-        </Card>
-      </Screen>
-    );
-  }
+  // Overlay states that appear over the permanently mounted Stack
+  // Keeping Stack mounted avoids unhandled fragment/navigator teardown during transition
+  const isVersionBlocked = versionGate.status === "blocked";
+  const isWorkspacePreparing = !isPublicAuthRoute && !isAccessBlockedRoute && (auth.status === "loading" || auth.status === "syncing");
+  const isAccessChecking = auth.enabled && accessQuery.isLoading && !isPublicAuthRoute && !isAccessBlockedRoute;
+  const isAccessError = auth.enabled && accessQuery.isError && !isPublicAuthRoute && !isAccessBlockedRoute;
 
-  if (!isPublicAuthRoute && (auth.status === "loading" || auth.status === "syncing")) {
-    return <LoadingMessage message="Preparing delivery workspace..." />;
-  }
-
-  if (auth.enabled && accessQuery.isLoading && !isPublicAuthRoute && !isAccessBlockedRoute) {
-    return <LoadingMessage message="Checking delivery partner approval..." />;
-  }
-
-  if (auth.enabled && accessQuery.isError && !isPublicAuthRoute && !isAccessBlockedRoute) {
-    return (
-      <Screen>
-        <Card>
-          <Text style={{ color: "#123A5A", fontSize: 20, fontWeight: "900" }}>Could not verify access</Text>
-          <Text style={{ color: "#6B7280" }}>
-            {accessQuery.error instanceof Error
-              ? accessQuery.error.message
-              : "We could not check your delivery partner approval. Check your connection and retry."}
-          </Text>
-          <Button title="Retry" onPress={() => void accessQuery.refetch()} />
-        </Card>
-      </Screen>
-    );
-  }
-
-  // Render the navigator; the useEffect above handles redirects
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="auth/sign-in" />
-      <Stack.Screen name="sso-callback" />
-      <Stack.Screen name="access-blocked" />
-      <Stack.Screen name="orders/[orderNumber]" />
-      <Stack.Screen name="returns/[requestNumber]" />
-    </Stack>
+    <View style={layoutStyles.container}>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="auth/sign-in" />
+        <Stack.Screen name="sso-callback" />
+        <Stack.Screen name="access-blocked" />
+        <Stack.Screen name="orders/[orderNumber]" />
+        <Stack.Screen name="returns/[requestNumber]" />
+      </Stack>
+
+      {isVersionBlocked ? (
+        <View style={StyleSheet.absoluteFill}>
+          <Screen>
+            <Card>
+              <Text style={{ color: "#123A5A", fontSize: 24, fontWeight: "900" }}>Update required</Text>
+              <Text style={{ color: "#6B7280", fontSize: 14, lineHeight: 20 }}>
+                This delivery build is no longer supported. Install the latest app before continuing.
+              </Text>
+              <Text style={{ color: "#6B7280", fontSize: 12 }}>
+                Current build {versionGate.currentVersionCode} / required {versionGate.minimumVersionCode}
+              </Text>
+              <Button title="Open update page" onPress={() => void Linking.openURL(versionGate.updateUrl)} />
+            </Card>
+          </Screen>
+        </View>
+      ) : null}
+
+      {!isVersionBlocked && isWorkspacePreparing ? (
+        <View style={StyleSheet.absoluteFill}>
+          <LoadingMessage message="Preparing delivery workspace..." />
+        </View>
+      ) : null}
+
+      {!isVersionBlocked && !isWorkspacePreparing && isAccessChecking ? (
+        <View style={StyleSheet.absoluteFill}>
+          <LoadingMessage message="Checking delivery partner approval..." />
+        </View>
+      ) : null}
+
+      {!isVersionBlocked && !isWorkspacePreparing && isAccessError ? (
+        <View style={StyleSheet.absoluteFill}>
+          <Screen>
+            <Card>
+              <Text style={{ color: "#123A5A", fontSize: 20, fontWeight: "900" }}>Could not verify access</Text>
+              <Text style={{ color: "#6B7280" }}>
+                {accessQuery.error instanceof Error
+                  ? accessQuery.error.message
+                  : "We could not check your delivery partner approval. Check your connection and retry."}
+              </Text>
+              <Button title="Retry" onPress={() => void accessQuery.refetch()} />
+            </Card>
+          </Screen>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -235,5 +245,11 @@ async function safeSecureStoreSet(key: string, value: string) {
 function isValidSecureStoreKey(key: string) {
   return /^[A-Za-z0-9._-]+$/.test(key);
 }
+
+const layoutStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+});
 
 export default withMobileTelemetry(RootLayout);

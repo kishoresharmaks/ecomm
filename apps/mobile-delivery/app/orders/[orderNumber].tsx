@@ -1,4 +1,5 @@
 import DateTimePicker from "@react-native-community/datetimepicker";
+import * as Location from "expo-location";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Linking, Platform, Pressable, Text, View } from "react-native";
@@ -21,7 +22,10 @@ import {
   findCodPayment,
   getDeliveryOrder,
   respondDeliveryAssignment,
+  sellerToCustomerDistanceLabel,
+  shipmentDistanceLabel,
   updateDeliveryOrder,
+  type AddressSnapshot,
   type DeliveryAttemptReason,
   type DeliveryOrder,
   type DeliveryOrderShipment,
@@ -42,6 +46,14 @@ import {
   withDeliveryTime,
 } from "../../src/features/delivery/delivery-date-time";
 import { useMobileDeliveryAuth } from "../../src/auth/mobile-delivery-auth-context";
+import {
+  fallbackMapsDirectionsUrl,
+  googleMapsAddressSearchUrl,
+  googleMapsDirectionsUrl,
+  googleMapsSearchUrl,
+  openDirectionsUrl,
+  type Coordinates,
+} from "../../src/features/delivery/delivery-navigation";
 import { useServerSync } from "../../src/lib/use-server-sync";
 
 const deliveryProgressionStatuses: DeliveryStatus[] = ["PENDING", "PACKED", "DISPATCHED", "IN_TRANSIT", "DELIVERED"];
@@ -136,17 +148,46 @@ export default function DeliveryOrderDetailScreen() {
     onError: (error) => setNotice({ message: error instanceof Error ? error.message : "Assignment update failed.", tone: "danger" }),
   });
   const progressMutation = useMutation({
-    mutationFn: (status: DeliveryStatus) =>
-      estimateError
-        ? Promise.reject(new Error(estimateError))
-        : updateDeliveryOrder(auth.authHeaders, orderNumber, {
-            ...(status !== currentDeliveryStatus ? { status } : {}),
-            estimatedDeliveryDate: serializeDeliveryEstimate(estimatedDeliveryDate),
-            deliveryNote: deliveryNote.trim() || null,
-            receiverName: status === "DELIVERED" ? receiverName.trim() : undefined,
-            proofReference: status === "DELIVERED" ? proofReference.trim() : undefined,
-            proofNote: status === "DELIVERED" ? proofNote.trim() || undefined : undefined,
-          }),
+    mutationFn: async (status: DeliveryStatus) => {
+      if (estimateError) {
+        throw new Error(estimateError);
+      }
+
+      let currentLatitude: number | undefined;
+      let currentLongitude: number | undefined;
+
+      if (status === "DELIVERED") {
+        try {
+          const { status: permissionStatus } = await Location.requestForegroundPermissionsAsync();
+          if (permissionStatus !== "granted") {
+            throw new Error("Location permission is required to verify delivery at the destination.");
+          }
+          const position = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          currentLatitude = position.coords.latitude;
+          currentLongitude = position.coords.longitude;
+        } catch (locationErr) {
+          throw new Error(
+            locationErr instanceof Error && locationErr.message.includes("Location permission")
+              ? locationErr.message
+              : "Unable to retrieve GPS location. Please turn on device location to confirm delivery.",
+            { cause: locationErr },
+          );
+        }
+      }
+
+      return updateDeliveryOrder(auth.authHeaders, orderNumber, {
+        ...(status !== currentDeliveryStatus ? { status } : {}),
+        estimatedDeliveryDate: serializeDeliveryEstimate(estimatedDeliveryDate),
+        deliveryNote: deliveryNote.trim() || null,
+        receiverName: status === "DELIVERED" ? receiverName.trim() : undefined,
+        proofReference: status === "DELIVERED" ? proofReference.trim() : undefined,
+        proofNote: status === "DELIVERED" ? proofNote.trim() || undefined : undefined,
+        currentLatitude,
+        currentLongitude,
+      });
+    },
     onSuccess: async (_, status) => {
       setNotice({
         message:
@@ -410,6 +451,9 @@ function QuickActionsPanel({ order }: { order: DeliveryOrder }) {
     : pickupAddressText
       ? googleMapsAddressSearchUrl(pickupAddressText)
       : null;
+  const pickupFallbackUrl = pickupCoordinates
+    ? fallbackMapsDirectionsUrl(pickupCoordinates)
+    : pickupRouteUrl;
   const dropAddress = order.shippingAddressSnapshot;
   const dropAddressText = customerAddressLines(order).join(", ");
   const dropCoordinates = coordinatesFromSnapshot(dropAddress);
@@ -418,8 +462,12 @@ function QuickActionsPanel({ order }: { order: DeliveryOrder }) {
     : dropAddressText
       ? googleMapsAddressSearchUrl(dropAddressText)
       : null;
+  const dropFallbackUrl = dropCoordinates
+    ? fallbackMapsDirectionsUrl(dropCoordinates)
+    : dropRouteUrl;
   const customerPhoneUrl = phoneLink(order.customer?.phone ?? dropAddress?.phone);
   const codPayment = findCodPayment(order);
+  const distanceLabel = sellerToCustomerDistanceLabel(order);
 
   return (
     <Card style={quickActionsCard}>
@@ -428,11 +476,30 @@ function QuickActionsPanel({ order }: { order: DeliveryOrder }) {
         <Text style={mutedSmallText}>
           {codPayment ? `Collect exact COD: ${formatPaise(codPayment.amountPaise, codPayment.currency)}` : "No COD collection is attached to this order."}
         </Text>
+        {distanceLabel ? <Text style={mutedSmallText}>{distanceLabel}</Text> : null}
       </View>
       <View style={quickActionsGrid}>
-        <Button title="Route pickup" tone="secondary" disabled={!pickupRouteUrl} style={quickActionButton} onPress={() => pickupRouteUrl && void Linking.openURL(pickupRouteUrl)} />
-        <Button title="Route drop" tone="secondary" disabled={!dropRouteUrl} style={quickActionButton} onPress={() => dropRouteUrl && void Linking.openURL(dropRouteUrl)} />
-        <Button title="Call customer" tone="secondary" disabled={!customerPhoneUrl} style={quickActionButton} onPress={() => customerPhoneUrl && void Linking.openURL(customerPhoneUrl)} />
+        <Button
+          title="Route pickup"
+          tone="secondary"
+          disabled={!pickupRouteUrl}
+          style={quickActionButton}
+          onPress={() => pickupRouteUrl && void openDirectionsUrl(pickupRouteUrl, pickupFallbackUrl)}
+        />
+        <Button
+          title="Route drop"
+          tone="secondary"
+          disabled={!dropRouteUrl}
+          style={quickActionButton}
+          onPress={() => dropRouteUrl && void openDirectionsUrl(dropRouteUrl, dropFallbackUrl)}
+        />
+        <Button
+          title="Call customer"
+          tone="secondary"
+          disabled={!customerPhoneUrl}
+          style={quickActionButton}
+          onPress={() => customerPhoneUrl && void Linking.openURL(customerPhoneUrl)}
+        />
       </View>
     </Card>
   );
@@ -448,27 +515,47 @@ function SellerPickupStops({ order }: { order: DeliveryOrder }) {
       </View>
       {shipments.length === 0 ? <Text style={warningBox}>Pickup details not available. Contact dispatch.</Text> : null}
       {shipments.map((shipment, index) => (
-        <SellerPickupStop key={shipment.id} shipment={shipment} sequence={index + 1} />
+        <SellerPickupStop
+          key={shipment.id}
+          shipment={shipment}
+          sequence={index + 1}
+          destination={order.shippingAddressSnapshot}
+        />
       ))}
     </Card>
   );
 }
 
-function SellerPickupStop({ shipment, sequence }: { shipment: DeliveryOrderShipment; sequence: number }) {
+function SellerPickupStop({
+  shipment,
+  sequence,
+  destination,
+}: {
+  shipment: DeliveryOrderShipment;
+  sequence: number;
+  destination?: AddressSnapshot | null | undefined;
+}) {
   const seller = shipment.seller;
   const address = seller?.pickupAddress ?? null;
   const addressLines = pickupAddressLines(address);
   const addressText = addressLines.join(", ");
   const coordinates = coordinatesFromSnapshot(address);
-  const routeUrl = coordinates ? googleMapsDirectionsUrl(coordinates) : addressText ? googleMapsAddressSearchUrl(addressText) : null;
+  const routeUrl = coordinates
+    ? googleMapsDirectionsUrl(coordinates)
+    : addressText
+      ? googleMapsAddressSearchUrl(addressText)
+      : null;
+  const fallbackUrl = coordinates ? fallbackMapsDirectionsUrl(coordinates) : routeUrl;
   const searchUrl = coordinates ? googleMapsSearchUrl(coordinates) : addressText ? googleMapsAddressSearchUrl(addressText) : null;
   const phoneUrl = seller?.contactPhone ? phoneLink(seller.contactPhone) : null;
+  const distanceText = shipmentDistanceLabel(shipment, destination);
   return (
     <View style={innerCard}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         <StatusChip label={`Stop ${sequence}`} tone="info" />
         <StatusChip label={humanize(shipment.status)} tone={shipment.status === "DELIVERED" ? "success" : shipment.status === "CANCELLED" ? "danger" : "warning"} />
         {shipment.assignmentStatus ? <StatusChip label={`Assignment ${humanize(shipment.assignmentStatus)}`} tone={shipment.assignmentStatus === "ACCEPTED" ? "success" : "neutral"} /> : null}
+        {distanceText ? <StatusChip label={distanceText} tone="neutral" /> : null}
       </View>
       <Text style={compactTitle}>{seller?.storeName ?? "Seller pickup"}</Text>
       <Text style={mutedText}>{shipment.shipmentNumber}</Text>
@@ -482,7 +569,13 @@ function SellerPickupStop({ shipment, sequence }: { shipment: DeliveryOrderShipm
         </View>
       ) : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-        <Button title="Open route" tone="secondary" disabled={!routeUrl} style={{ flexGrow: 1 }} onPress={() => routeUrl && void Linking.openURL(routeUrl)} />
+        <Button
+          title="Open route"
+          tone="secondary"
+          disabled={!routeUrl}
+          style={{ flexGrow: 1 }}
+          onPress={() => routeUrl && void openDirectionsUrl(routeUrl, fallbackUrl)}
+        />
         <Button title="View address" tone="secondary" disabled={!searchUrl} style={{ flexGrow: 1 }} onPress={() => searchUrl && void Linking.openURL(searchUrl)} />
         <Button title="Call seller" tone="secondary" disabled={!phoneUrl} style={{ flexGrow: 1 }} onPress={() => phoneUrl && void Linking.openURL(phoneUrl)} />
       </View>
@@ -495,14 +588,21 @@ function CustomerDropAddressPanel({ order }: { order: DeliveryOrder }) {
   const coordinates = coordinatesFromSnapshot(address);
   const addressLines = customerAddressLines(order);
   const addressText = addressLines.join(", ");
-  const routeUrl = coordinates ? googleMapsDirectionsUrl(coordinates) : null;
+  const routeUrl = coordinates
+    ? googleMapsDirectionsUrl(coordinates)
+    : addressText
+      ? googleMapsAddressSearchUrl(addressText)
+      : null;
+  const fallbackUrl = coordinates ? fallbackMapsDirectionsUrl(coordinates) : routeUrl;
   const searchUrl = coordinates ? googleMapsSearchUrl(coordinates) : addressText ? googleMapsAddressSearchUrl(addressText) : null;
   const phoneUrl = phoneLink(order.customer?.phone ?? address?.phone);
+  const distanceLabel = sellerToCustomerDistanceLabel(order);
   return (
     <Card>
       <Text style={sectionTitle}>Customer drop address</Text>
       <Text style={compactTitle}>{address?.fullName ?? order.customer?.fullName ?? "Customer"}</Text>
       {address?.phone || order.customer?.phone ? <Text style={mutedText}>{address?.phone ?? order.customer?.phone}</Text> : null}
+      {distanceLabel ? <Text style={mutedSmallText}>{distanceLabel}</Text> : null}
       {addressLines.length ? addressLines.map((line) => <Text key={line} style={mutedText}>{line}</Text>) : <Text style={warningBox}>Address not available. Contact dispatch.</Text>}
       {coordinates ? (
         <View style={innerCard}>
@@ -517,7 +617,13 @@ function CustomerDropAddressPanel({ order }: { order: DeliveryOrder }) {
         <Text style={warningBox}>No coordinate pin was saved for this order; use the written address.</Text>
       )}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-        <Button title="Open route" tone="secondary" disabled={!routeUrl} style={{ flexGrow: 1 }} onPress={() => routeUrl && void Linking.openURL(routeUrl)} />
+        <Button
+          title="Open route"
+          tone="secondary"
+          disabled={!routeUrl}
+          style={{ flexGrow: 1 }}
+          onPress={() => routeUrl && void openDirectionsUrl(routeUrl, fallbackUrl)}
+        />
         <Button title="View address" tone="secondary" disabled={!searchUrl} style={{ flexGrow: 1 }} onPress={() => searchUrl && void Linking.openURL(searchUrl)} />
         <Button title="Call customer" tone="secondary" disabled={!phoneUrl} style={{ flexGrow: 1 }} onPress={() => phoneUrl && void Linking.openURL(phoneUrl)} />
       </View>
@@ -711,7 +817,6 @@ function formatAmountText(value: number) {
   return (value / 100).toFixed(2).replace(/\.00$/, "");
 }
 
-type Coordinates = { latitude: number; longitude: number };
 type CoordinateSnapshot = {
   latitude?: number | string | null;
   longitude?: number | string | null;
@@ -728,18 +833,6 @@ function coordinatesFromSnapshot(address?: CoordinateSnapshot | null): Coordinat
 
 function formatCoordinates(coordinates: Coordinates) {
   return `${coordinates.latitude.toFixed(6)}, ${coordinates.longitude.toFixed(6)}`;
-}
-
-function googleMapsDirectionsUrl(coordinates: Coordinates) {
-  return `https://www.google.com/maps/dir/?api=1&destination=${coordinates.latitude},${coordinates.longitude}`;
-}
-
-function googleMapsSearchUrl(coordinates: Coordinates) {
-  return `https://www.google.com/maps/search/?api=1&query=${coordinates.latitude},${coordinates.longitude}`;
-}
-
-function googleMapsAddressSearchUrl(addressText: string) {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressText)}`;
 }
 
 function phoneLink(value?: string | null) {

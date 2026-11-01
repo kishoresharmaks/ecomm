@@ -1,6 +1,7 @@
 import { PropsWithChildren, useEffect, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle, type ScrollViewProps } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSegments } from "expo-router";
 import { colors, spacing } from "../theme";
 
 export function Screen({
@@ -9,28 +10,72 @@ export function Screen({
   contentContainerStyle,
   refreshing = false,
   onRefresh,
+  bottomPadding: explicitBottomPadding,
 }: PropsWithChildren<{
   scroll?: boolean;
   contentContainerStyle?: ScrollViewProps["contentContainerStyle"];
   refreshing?: boolean;
   onRefresh?: () => void;
+  bottomPadding?: number;
 }>) {
   const insets = useSafeAreaInsets();
-  const compactTabBarHeight = 56 + insets.bottom;
-  const bottomPadding = compactTabBarHeight + spacing.md;
+  let isInsideTabs = false;
+  try {
+    const segments = useSegments();
+    isInsideTabs = segments[0] === "(tabs)" || segments.includes("(tabs)");
+  } catch {
+    // outside expo-router context (e.g. standalone test)
+  }
+
+  // When inside (tabs), the bottom navigation bar is already part of the layout flow
+  // and sits directly beneath the screen container, handling insets.bottom itself.
+  // Adding artificial compactTabBarHeight to the screen container created an empty dead
+  // gap above the bottom navigation bar.
+  // - For non-scroll containers (FlatList/grid), bottom padding must be 0 so the list
+  //   viewport reaches the tab bar without clipping items early.
+  // - For scroll containers, provide standard content breathing room (spacing.xl).
+  // When outside (tabs) (e.g. root stack screens), respect the device bottom inset.
+  const hasExplicitBottomPadding =
+    explicitBottomPadding !== undefined ||
+    (contentContainerStyle &&
+      typeof contentContainerStyle === "object" &&
+      "paddingBottom" in contentContainerStyle &&
+      contentContainerStyle.paddingBottom !== undefined);
+
+  const resolvedBottomPadding = hasExplicitBottomPadding
+    ? (explicitBottomPadding ?? (contentContainerStyle as ViewStyle)?.paddingBottom)
+    : isInsideTabs
+      ? (scroll ? spacing.xl : 0)
+      : Math.max(scroll ? spacing.xl : 0, insets.bottom + (scroll ? spacing.lg : 0));
+
+  const safeEdges = isInsideTabs
+    ? (['left', 'right', 'top'] as const)
+    : (['left', 'right', 'top', 'bottom'] as const);
 
   if (!scroll) {
     return (
-      <SafeAreaView style={styles.safe} edges={['left', 'right', 'top']}>
-        <View style={[styles.nonScrollContent, { paddingBottom: bottomPadding }, contentContainerStyle as ViewStyle]}>{children}</View>
+      <SafeAreaView style={styles.safe} edges={safeEdges}>
+        <View
+          style={[
+            styles.nonScrollContent,
+            contentContainerStyle as ViewStyle,
+            { paddingBottom: resolvedBottomPadding },
+          ]}
+        >
+          {children}
+        </View>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['left', 'right', 'top']}>
+    <SafeAreaView style={styles.safe} edges={safeEdges}>
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: bottomPadding }, contentContainerStyle]}
+        contentContainerStyle={[
+          styles.scroll,
+          contentContainerStyle,
+          { paddingBottom: resolvedBottomPadding },
+        ]}
         refreshControl={
           onRefresh ? (
             <RefreshControl

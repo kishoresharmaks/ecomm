@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import { Type } from "class-transformer";
-import { IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } from "class-validator";
+import { IsBoolean, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } from "class-validator";
 import { DeliveryMode, DeliveryStatus } from "@indihub/database";
 
 export class UpdateDeliveryDto {
@@ -88,4 +88,16 @@ export class UpdateDeliveryDto {
   @IsString()
   @MaxLength(1000)
   codCollectionNote?: string;
+
+  @ApiPropertyOptional({ example: 17.399893 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  currentLatitude?: number;
+
+  @ApiPropertyOptional({ example: 78.352926 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  currentLongitude?: number;
 }

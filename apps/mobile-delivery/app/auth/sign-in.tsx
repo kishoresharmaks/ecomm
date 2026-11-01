@@ -1,9 +1,30 @@
 import { useAuth, useSignIn, useSSO } from "@clerk/clerk-expo";
+import {
+  ArrowRight01Icon,
+  CheckmarkCircle02Icon,
+  DeliveryTruck01Icon,
+  LockPasswordIcon,
+  Mail01Icon,
+  ViewIcon,
+  ViewOffSlashIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react-native";
 import * as Linking from "expo-linking";
-import { Stack, useRouter } from "expo-router";
+import { Stack } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useEffect, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useState } from "react";
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import Svg, { Path } from "react-native-svg";
 import {
   canResendSecondFactor,
   preferredSecondFactor,
@@ -20,23 +41,51 @@ import { webBaseUrl } from "../../src/lib/api";
 
 WebBrowser.maybeCompleteAuthSession();
 
+function GoogleIcon({ size = 20 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+        fill="#4285F4"
+      />
+      <Path
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+        fill="#34A853"
+      />
+      <Path
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+        fill="#FBBC05"
+      />
+      <Path
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+        fill="#EA4335"
+      />
+    </Svg>
+  );
+}
+
 const colors = {
   primary: "#ED3500",
   primaryDark: "#C92A00",
   primaryLight: "#FF6B42",
   primaryMuted: "#FFF4EF",
-  navy: "#123A5A",
-  navyLight: "#1A4F76",
+  navy: "#101828",
+  navyLight: "#1D2939",
   ink: "#111827",
-  muted: "#6B7280",
-  mutedLight: "#9CA3AF",
-  border: "#F3E7E2",
+  body: "#475467",
+  muted: "#667085",
+  mutedLight: "#98A2B3",
+  border: "#E4E7EC",
+  borderActive: "#ED3500",
   surface: "#FFFFFF",
-  softSurface: "#FFFCFB",
-  bg: "#FFF9F7",
+  softSurface: "#F8FAFC",
+  bg: "#FFFCFB",
   success: "#0F8A5F",
+  successLight: "#F0FDF4",
   danger: "#D64545",
   dangerLight: "#FEF2F2",
+  warning: "#D97706",
+  warningLight: "#FFFBEB",
 };
 
 type ClerkSignInResource = {
@@ -48,28 +97,27 @@ type ClerkSignInResource = {
 };
 
 export default function DeliverySignInScreen() {
-  const router = useRouter();
   const deliveryAuth = useMobileDeliveryAuth();
   const { isSignedIn, signOut } = useAuth();
   const signIn = useSignIn();
   const { startSSOFlow } = useSSO();
+
+  const [authMode, setAuthMode] = useState<"sign-in" | "register">("sign-in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [focusedInput, setFocusedInput] = useState<"email" | "password" | "code" | null>(null);
+
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<"email" | "google" | "sign-out" | null>(null);
   const [availableSecondFactors, setAvailableSecondFactors] = useState<SecondFactorOption[]>([]);
   const [selectedSecondFactor, setSelectedSecondFactor] = useState<SecondFactorOption | null>(null);
-  // No fallback here on purpose: a missing env var should surface the setup
-  // warning below instead of being masked by a hardcoded key.
+
   const clerkPublishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim();
   const hasClerkKey = Boolean(clerkPublishableKey);
   const verificationMode = selectedSecondFactor !== null;
-
-  useEffect(() => {
-    if (isSignedIn && deliveryAuth.enabled) router.replace("/(tabs)");
-  }, [deliveryAuth.enabled, isSignedIn, router]);
 
   async function activateSession(resource: ClerkSignInResource) {
     if (!resource.createdSessionId || !signIn.setActive) {
@@ -108,6 +156,7 @@ export default function DeliverySignInScreen() {
     }
     if (resource.status === "needs_second_factor") {
       await beginSecondFactor(resource);
+      setBusy(null);
       return;
     }
 
@@ -116,6 +165,7 @@ export default function DeliverySignInScreen() {
         ? "This account requires a new password before sign in. Reset the password and try again."
         : "Sign in could not be completed. Please try again.",
     );
+    setBusy(null);
   }
 
   async function handleSignIn() {
@@ -128,7 +178,6 @@ export default function DeliverySignInScreen() {
       await continueSignIn(result as unknown as ClerkSignInResource);
     } catch (caught) {
       setError(mobileDeliveryAuthErrorMessage(caught));
-    } finally {
       setBusy(null);
     }
   }
@@ -152,7 +201,6 @@ export default function DeliverySignInScreen() {
       await continueSignIn(resource);
     } catch (caught) {
       setError(mobileDeliveryAuthErrorMessage(caught));
-    } finally {
       setBusy(null);
     }
   }
@@ -248,6 +296,45 @@ export default function DeliverySignInScreen() {
     void Linking.openURL(`${webBaseUrl()}/delivery/register`);
   }
 
+  if (isSignedIn) {
+    return (
+      <View style={styles.signedInContainer}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <View style={styles.brandBadge}>
+          <HugeiconsIcon icon={DeliveryTruck01Icon} size={32} color="#FFFFFF" strokeWidth={2.2} />
+        </View>
+        <ActivityIndicator color={colors.primary} size="large" style={{ marginTop: 24, marginBottom: 16 }} />
+        <Text style={[styles.heroTitle, { textAlign: "center", marginBottom: 8 }]}>
+          Signing in to Delivery Hub
+        </Text>
+        <Text style={[styles.heroSubtitle, { textAlign: "center", marginBottom: 24 }]}>
+          {deliveryAuth.error ?? "Preparing your workspace and verifying partner access..."}
+        </Text>
+        {deliveryAuth.error ? (
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <Pressable
+              onPress={deliveryAuth.refresh}
+              style={[styles.pillButton, { borderColor: colors.border, backgroundColor: colors.surface }]}
+            >
+              <Text style={styles.pillButtonText}>Retry</Text>
+            </Pressable>
+            <Pressable
+              onPress={handleSignOut}
+              disabled={busy === "sign-out"}
+              style={[styles.pillButton, { borderColor: colors.danger, backgroundColor: colors.dangerLight }]}
+            >
+              {busy === "sign-out" ? (
+                <ActivityIndicator color={colors.danger} size="small" />
+              ) : (
+                <Text style={[styles.pillButtonText, { color: colors.danger }]}>Sign out</Text>
+              )}
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -257,245 +344,346 @@ export default function DeliverySignInScreen() {
 
       <ScrollView
         automaticallyAdjustKeyboardInsets
-        contentContainerStyle={{
-          backgroundColor: colors.bg,
-          flexGrow: 1,
-          paddingBottom: 40,
-          paddingHorizontal: 28,
-          paddingTop: 60,
-        }}
+        contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* ─── Brand header ────────────────────────────── */}
-        <View style={{ marginBottom: 36 }}>
-          <View style={styles.brandBadge}>
-            <Text style={styles.brandLogo}>1HI</Text>
+        {/* ─── Brand & Header Area ────────────────────────── */}
+        <View style={styles.headerArea}>
+          <View style={styles.brandRow}>
+            <View style={styles.brandBadge}>
+              <HugeiconsIcon icon={DeliveryTruck01Icon} size={30} color="#FFFFFF" strokeWidth={2.3} />
+            </View>
+            <View style={styles.brandBadgeTag}>
+              <View style={styles.brandDot} />
+              <Text style={styles.brandTagText}>LOGISTICS HUB</Text>
+            </View>
           </View>
-          <Text style={styles.heroTitle}>{verificationMode ? "Verify sign in" : "Delivery Partner"}</Text>
+
+          <Text style={styles.heroTitle}>
+            {verificationMode ? "Verify identity" : "1HandIndia Delivery"}
+          </Text>
           <Text style={styles.heroSubtitle}>
             {verificationMode
               ? secondFactorInstruction(selectedSecondFactor)
-              : "Sign in to manage your assigned deliveries and track orders in real time."}
+              : "Enterprise workspace for delivery partners, route pickups, and real-time handovers."}
           </Text>
         </View>
 
-        {/* ─── Clerk key warning ───────────────────────── */}
+        {/* ─── Mode Switcher (Sign in vs Register) ───────── */}
+        {!verificationMode ? (
+          <View style={styles.segmentedContainer}>
+            <Pressable
+              onPress={() => {
+                setAuthMode("sign-in");
+                setError(null);
+              }}
+              style={[styles.segmentTab, authMode === "sign-in" ? styles.segmentTabActive : null]}
+            >
+              <Text style={[styles.segmentTabText, authMode === "sign-in" ? styles.segmentTabTextActive : null]}>
+                Sign In
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setAuthMode("register");
+                setError(null);
+              }}
+              style={[styles.segmentTab, authMode === "register" ? styles.segmentTabActive : null]}
+            >
+              <Text style={[styles.segmentTabText, authMode === "register" ? styles.segmentTabTextActive : null]}>
+                Register & Apply
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {/* ─── Setup Warning Banner ──────────────────────── */}
         {!hasClerkKey ? (
           <View style={styles.warningCard}>
-            <Text style={styles.warningTitle}>Clerk setup required</Text>
-            <Text style={styles.warningText}>Add EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY before sign in.</Text>
+            <Text style={styles.warningTitle}>Configuration required</Text>
+            <Text style={styles.warningText}>Set EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY to enable partner login.</Text>
           </View>
         ) : null}
 
-        {/* ─── Sync-in-progress card ───────────────────── */}
-        {isSignedIn && !deliveryAuth.enabled ? (
-          <View style={styles.syncCard}>
-            <View style={{ alignItems: "center" as const, flexDirection: "row" as const, gap: 12, marginBottom: 8 }}>
-              <ActivityIndicator color={colors.primary} size="small" />
-              <Text style={styles.syncTitle}>Account sync in progress</Text>
+        {/* ─── MODE: SIGN IN ─────────────────────────────── */}
+        {authMode === "sign-in" ? (
+          <View style={styles.cardContainer}>
+            <View style={styles.cardHeader}>
+              <Text style={styles.cardTitle}>
+                {verificationMode ? "Two-Factor Verification" : "Partner Account Sign In"}
+              </Text>
+              <Text style={styles.cardSubtitle}>
+                {verificationMode ? "Enter the verification code" : "Enter your registered partner credentials"}
+              </Text>
             </View>
-            <Text style={styles.syncText}>{deliveryAuth.error ?? "Preparing your 1HandIndia account."}</Text>
-            <View style={{ flexDirection: "row" as const, gap: 12, marginTop: 12 }}>
-              <Pressable
-                onPress={deliveryAuth.refresh}
-                style={[styles.pillButton, { borderColor: colors.border, backgroundColor: colors.surface }]}
-              >
-                <Text style={styles.pillButtonText}>Retry</Text>
-              </Pressable>
-              <Pressable
-                onPress={handleSignOut}
-                disabled={busy === "sign-out"}
-                style={[styles.pillButton, { borderColor: colors.danger, backgroundColor: colors.dangerLight }]}
-              >
-                {busy === "sign-out" ? (
-                  <ActivityIndicator color={colors.danger} size="small" />
-                ) : (
-                  <Text style={[styles.pillButtonText, { color: colors.danger }]}>Sign out</Text>
-                )}
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
 
-        {/* ─── Sign-in form card ───────────────────────── */}
-        <View style={styles.formCard}>
-          <Text style={styles.formSectionTitle}>
-            {verificationMode ? "Complete secure verification" : "Sign in with credentials"}
-          </Text>
+            {verificationMode ? (
+              <>
+                {availableSecondFactors.length > 1 ? (
+                  <View style={styles.factorSection}>
+                    <Text style={styles.fieldLabel}>Verification method</Text>
+                    {availableSecondFactors.map((factor) => {
+                      const active = selectedSecondFactor
+                        ? secondFactorKey(factor) === secondFactorKey(selectedSecondFactor)
+                        : false;
+                      return (
+                        <Pressable
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: active }}
+                          disabled={busy !== null}
+                          key={secondFactorKey(factor)}
+                          onPress={() => void selectSecondFactor(factor)}
+                          style={[styles.factorButton, active ? styles.factorButtonActive : null]}
+                        >
+                          <Text style={[styles.factorButtonText, active ? styles.factorButtonTextActive : null]}>
+                            {factor.label}
+                          </Text>
+                          {factor.destination ? <Text style={styles.factorDestination}>{factor.destination}</Text> : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
 
-          {verificationMode ? (
-            <>
-              {availableSecondFactors.length > 1 ? (
-                <View style={styles.factorSection}>
-                  <Text style={styles.fieldLabel}>Verify with</Text>
-                  {availableSecondFactors.map((factor) => {
-                    const active = selectedSecondFactor
-                      ? secondFactorKey(factor) === secondFactorKey(selectedSecondFactor)
-                      : false;
-                    return (
-                      <Pressable
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: active }}
-                        disabled={busy !== null}
-                        key={secondFactorKey(factor)}
-                        onPress={() => void selectSecondFactor(factor)}
-                        style={[styles.factorButton, active ? styles.factorButtonActive : null]}
-                      >
-                        <Text style={[styles.factorButtonText, active ? styles.factorButtonTextActive : null]}>
-                          {factor.label}
-                        </Text>
-                        {factor.destination ? <Text style={styles.factorDestination}>{factor.destination}</Text> : null}
-                      </Pressable>
-                    );
-                  })}
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>
+                    {selectedSecondFactor?.strategy === "backup_code" ? "Backup code" : "6-Digit code"}
+                  </Text>
+                  <View style={[styles.inputWrapper, focusedInput === "code" ? styles.inputWrapperFocused : null]}>
+                    <TextInput
+                      accessibilityLabel="Verification code"
+                      autoCapitalize="none"
+                      autoComplete="one-time-code"
+                      keyboardType={selectedSecondFactor?.strategy === "backup_code" ? "default" : "number-pad"}
+                      maxLength={selectedSecondFactor?.strategy === "backup_code" ? 32 : 6}
+                      onBlur={() => setFocusedInput(null)}
+                      onFocus={() => setFocusedInput("code")}
+                      onChangeText={(value) => setCode(
+                        selectedSecondFactor?.strategy === "backup_code" ? value : value.replace(/\D/g, ""),
+                      )}
+                      placeholder={selectedSecondFactor?.strategy === "backup_code" ? "Enter backup code" : "000000"}
+                      placeholderTextColor={colors.mutedLight}
+                      selectionColor={colors.primary}
+                      style={[styles.inputField, { flex: 1, letterSpacing: 4, fontWeight: "800" }]}
+                      textContentType="oneTimeCode"
+                      value={code}
+                    />
+                  </View>
                 </View>
-              ) : null}
+              </>
+            ) : null}
 
-              <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>
-                  {selectedSecondFactor?.strategy === "backup_code" ? "Backup code" : "Verification code"}
-                </Text>
-                <View style={styles.inputWrapper}>
-                  <TextInput
-                    accessibilityLabel={selectedSecondFactor?.strategy === "backup_code" ? "Backup code" : "Verification code"}
-                    autoCapitalize="none"
-                    autoComplete="one-time-code"
-                    keyboardType={selectedSecondFactor?.strategy === "backup_code" ? "default" : "number-pad"}
-                    maxLength={selectedSecondFactor?.strategy === "backup_code" ? 32 : 6}
-                    onChangeText={(value) => setCode(
-                      selectedSecondFactor?.strategy === "backup_code" ? value : value.replace(/\D/g, ""),
-                    )}
-                    placeholder={selectedSecondFactor?.strategy === "backup_code" ? "Enter backup code" : "6-digit code"}
-                    placeholderTextColor={colors.mutedLight}
-                    selectionColor={colors.primary}
-                    style={[styles.inputField, { flex: 1 }]}
-                    textContentType="oneTimeCode"
-                    value={code}
+            {/* Email Field */}
+            <View style={[styles.fieldGroup, verificationMode ? styles.hidden : null]}>
+              <Text style={styles.fieldLabel}>Registered Email or Phone</Text>
+              <View style={[styles.inputWrapper, focusedInput === "email" ? styles.inputWrapperFocused : null]}>
+                <View style={styles.inputIconBox}>
+                  <HugeiconsIcon icon={Mail01Icon} size={18} color={focusedInput === "email" ? colors.primary : colors.muted} strokeWidth={2} />
+                </View>
+                <TextInput
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  editable={busy === null}
+                  keyboardType="email-address"
+                  onBlur={() => setFocusedInput(null)}
+                  onFocus={() => setFocusedInput("email")}
+                  placeholder="partner@example.com"
+                  placeholderTextColor={colors.mutedLight}
+                  selectionColor={colors.primary}
+                  style={styles.inputField}
+                  value={email}
+                  onChangeText={setEmail}
+                />
+              </View>
+            </View>
+
+            {/* Password Field */}
+            <View style={[styles.fieldGroup, verificationMode ? styles.hidden : null]}>
+              <Text style={styles.fieldLabel}>Password</Text>
+              <View style={[styles.inputWrapper, focusedInput === "password" ? styles.inputWrapperFocused : null]}>
+                <View style={styles.inputIconBox}>
+                  <HugeiconsIcon icon={LockPasswordIcon} size={18} color={focusedInput === "password" ? colors.primary : colors.muted} strokeWidth={2} />
+                </View>
+                <TextInput
+                  editable={busy === null}
+                  onBlur={() => setFocusedInput(null)}
+                  onFocus={() => setFocusedInput("password")}
+                  placeholder="Enter your secret password"
+                  placeholderTextColor={colors.mutedLight}
+                  secureTextEntry={!showPassword}
+                  selectionColor={colors.primary}
+                  style={styles.inputField}
+                  value={password}
+                  onChangeText={setPassword}
+                />
+                <Pressable
+                  onPress={() => setShowPassword(!showPassword)}
+                  style={styles.eyeToggle}
+                  hitSlop={8}
+                >
+                  <HugeiconsIcon
+                    icon={showPassword ? ViewOffSlashIcon : ViewIcon}
+                    size={20}
+                    color={colors.muted}
+                    strokeWidth={1.8}
                   />
+                </Pressable>
+              </View>
+            </View>
+
+            {/* Notice banner */}
+            {notice ? (
+              <View style={styles.noticeBanner}>
+                <Text style={styles.noticeText}>{notice}</Text>
+              </View>
+            ) : null}
+
+            {/* Error banner */}
+            {error ? (
+              <View style={styles.errorBanner}>
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            ) : null}
+
+            {/* Sign in Button */}
+            <Pressable
+              onPress={verificationMode ? handleSecondFactor : handleSignIn}
+              disabled={verificationMode ? !code.trim() || busy !== null : !email.trim() || !password || busy !== null}
+              style={[
+                styles.primaryButton,
+                (verificationMode ? !code.trim() || busy !== null : !email.trim() || !password || busy !== null)
+                  ? styles.primaryButtonDisabled
+                  : null,
+              ]}
+            >
+              {busy === "email" ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <View style={styles.buttonInner}>
+                  <Text style={styles.primaryButtonText}>
+                    {verificationMode ? "Verify & Sign In" : "Sign In to Workspace"}
+                  </Text>
+                  <HugeiconsIcon icon={ArrowRight01Icon} size={18} color="#FFFFFF" strokeWidth={2.2} />
+                </View>
+              )}
+            </Pressable>
+
+            {/* Resend & Back in Verification Mode */}
+            {verificationMode && canResendSecondFactor(selectedSecondFactor) ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy !== null}
+                onPress={resendSecondFactor}
+                style={[styles.secondaryAction, busy !== null ? styles.primaryButtonDisabled : null]}
+              >
+                <Text style={styles.secondaryActionText}>Resend verification code</Text>
+              </Pressable>
+            ) : null}
+
+            {verificationMode ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy !== null}
+                onPress={returnToSignIn}
+                style={[styles.backAction, busy !== null ? styles.primaryButtonDisabled : null]}
+              >
+                <Text style={styles.backActionText}>← Return to email & password</Text>
+              </Pressable>
+            ) : null}
+
+            {/* Divider */}
+            <View style={[styles.dividerRow, verificationMode ? styles.hidden : null]}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerLabel}>OR SINGLE SIGN-ON</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            {/* Google SSO */}
+            <Pressable
+              onPress={handleGoogleSignIn}
+              disabled={busy !== null}
+              style={[styles.googleButton, busy !== null ? styles.googleButtonDisabled : null, verificationMode ? styles.hidden : null]}
+            >
+              {busy === "google" ? (
+                <ActivityIndicator color={colors.navy} size="small" />
+              ) : (
+                <View style={styles.googleInner}>
+                  <GoogleIcon size={20} />
+                  <Text style={styles.googleButtonText}>Continue with Google</Text>
+                </View>
+              )}
+            </Pressable>
+          </View>
+        ) : (
+          /* ─── MODE: REGISTER / ONBOARDING ───────────── */
+          <View style={styles.cardContainer}>
+            <View style={styles.cardHeader}>
+              <Text style={styles.cardTitle}>Become a Delivery Partner</Text>
+              <Text style={styles.cardSubtitle}>Join 1HandIndia's local logistics fleet and start earning weekly.</Text>
+            </View>
+
+            {/* Perks Grid */}
+            <View style={styles.perksList}>
+              <View style={styles.perkRow}>
+                <View style={styles.perkIconWrap}>
+                  <HugeiconsIcon icon={CheckmarkCircle02Icon} size={18} color={colors.primary} strokeWidth={2.4} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.perkTitle}>Direct Bank Payouts</Text>
+                  <Text style={styles.perkDesc}>Base pay + road distance pay + COD bonuses paid weekly to your wallet.</Text>
                 </View>
               </View>
-            </>
-          ) : null}
 
-          <View style={[styles.fieldGroup, verificationMode ? styles.hidden : null]}>
-            <Text style={styles.fieldLabel}>Email</Text>
-            <View style={styles.inputWrapper}>
-              <Text style={styles.inputPrefix}>✉</Text>
-              <TextInput
-                autoCapitalize="none"
-                editable
-                keyboardType="email-address"
-                placeholder="name@example.com"
-                placeholderTextColor={colors.mutedLight}
-                selectionColor={colors.primary}
-                style={[styles.inputField, { flex: 1 }]}
-                value={email}
-                onChangeText={setEmail}
-              />
-            </View>
-          </View>
-
-          <View style={[styles.fieldGroup, verificationMode ? styles.hidden : null]}>
-            <Text style={styles.fieldLabel}>Password</Text>
-            <View style={styles.inputWrapper}>
-              <Text style={styles.inputPrefix}>🔒</Text>
-              <TextInput
-                placeholder="Enter your password"
-                placeholderTextColor={colors.mutedLight}
-                secureTextEntry
-                selectionColor={colors.primary}
-                style={[styles.inputField, { flex: 1 }]}
-                value={password}
-                onChangeText={setPassword}
-              />
-            </View>
-          </View>
-
-          {notice ? (
-            <View style={styles.noticeBanner}>
-              <Text style={styles.noticeText}>{notice}</Text>
-            </View>
-          ) : null}
-
-          {error ? (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
-
-          <Pressable
-            onPress={verificationMode ? handleSecondFactor : handleSignIn}
-            disabled={verificationMode ? !code.trim() || busy !== null : !email.trim() || !password || busy !== null}
-            style={[
-              styles.primaryButton,
-              (verificationMode ? !code.trim() || busy !== null : !email.trim() || !password || busy !== null)
-                ? styles.primaryButtonDisabled
-                : null,
-            ]}
-          >
-            {busy === "email" ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <Text style={styles.primaryButtonText}>{verificationMode ? "Verify and sign in" : "Sign in"}</Text>
-            )}
-          </Pressable>
-
-          {verificationMode && canResendSecondFactor(selectedSecondFactor) ? (
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy !== null}
-              onPress={resendSecondFactor}
-              style={[styles.secondaryAction, busy !== null ? styles.primaryButtonDisabled : null]}
-            >
-              <Text style={styles.secondaryActionText}>Resend code</Text>
-            </Pressable>
-          ) : null}
-
-          {verificationMode ? (
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy !== null}
-              onPress={returnToSignIn}
-              style={[styles.backAction, busy !== null ? styles.primaryButtonDisabled : null]}
-            >
-              <Text style={styles.backActionText}>Back to sign in</Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        {/* ─── Divider ──────────────────────────────────── */}
-        <View style={[styles.dividerRow, verificationMode ? styles.hidden : null]}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerLabel}>or continue with</Text>
-          <View style={styles.dividerLine} />
-        </View>
-
-        {/* ─── Google SSO ──────────────────────────────── */}
-        <Pressable
-          onPress={handleGoogleSignIn}
-          disabled={busy !== null}
-          style={[styles.googleButton, busy !== null ? styles.googleButtonDisabled : null, verificationMode ? styles.hidden : null]}
-        >
-          {busy === "google" ? (
-            <ActivityIndicator color={colors.navy} size="small" />
-          ) : (
-            <View style={{ alignItems: "center" as const, flexDirection: "row" as const, gap: 12 }}>
-              <View style={styles.googleIconCircle}>
-                <Text style={{ fontSize: 18, fontWeight: "700" }}>G</Text>
+              <View style={styles.perkRow}>
+                <View style={styles.perkIconWrap}>
+                  <HugeiconsIcon icon={CheckmarkCircle02Icon} size={18} color={colors.primary} strokeWidth={2.4} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.perkTitle}>Turn-by-Turn Navigation</Text>
+                  <Text style={styles.perkDesc}>Instant launch into native Google Maps with geofenced delivery verification.</Text>
+                </View>
               </View>
-              <Text style={styles.googleButtonText}>Continue with Google</Text>
-            </View>
-          )}
-        </Pressable>
 
-        {/* ─── Register link ────────────────────────────── */}
-        <View style={[{ alignItems: "center" as const, marginTop: 28 }, verificationMode ? styles.hidden : null]}>
-          <Text style={styles.footerPrompt}>New delivery partner?</Text>
-          <Pressable onPress={openRegistration}>
-            <Text style={styles.footerLink}>Register your account →</Text>
-          </Pressable>
-        </View>
+              <View style={styles.perkRow}>
+                <View style={styles.perkIconWrap}>
+                  <HugeiconsIcon icon={CheckmarkCircle02Icon} size={18} color={colors.primary} strokeWidth={2.4} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.perkTitle}>Local Neighborhood Clusters</Text>
+                  <Text style={styles.perkDesc}>Optimized pickup batches from local vendors to minimize idle travel.</Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Requirements Box */}
+            <View style={styles.reqBox}>
+              <Text style={styles.reqHeader}>REQUIREMENTS TO JOIN</Text>
+              <Text style={styles.reqItem}>• Two-wheeler / EV with valid RC</Text>
+              <Text style={styles.reqItem}>• Active Driving License & Aadhaar / PAN</Text>
+              <Text style={styles.reqItem}>• Bank account for direct payouts</Text>
+              <Text style={styles.reqItem}>• Android / iOS smartphone with GPS</Text>
+            </View>
+
+            {/* Register Action CTA */}
+            <Pressable onPress={openRegistration} style={styles.primaryButton}>
+              <View style={styles.buttonInner}>
+                <Text style={styles.primaryButtonText}>Complete Partner Application</Text>
+                <HugeiconsIcon icon={ArrowRight01Icon} size={18} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+            </Pressable>
+
+            {/* Switch back link */}
+            <Pressable
+              onPress={() => setAuthMode("sign-in")}
+              style={{ alignItems: "center", marginTop: 8 }}
+            >
+              <Text style={styles.footerPrompt}>
+                Already registered? <Text style={styles.footerLink}>Sign in here</Text>
+              </Text>
+            </Pressable>
+          </View>
+        )}
 
         <LegalFooter />
       </ScrollView>
@@ -503,84 +691,365 @@ export default function DeliverySignInScreen() {
   );
 }
 
-/* ─── Styles ──────────────────────────────────────────── */
+/* ─── Styles ────────────────────────────────────────── */
 
 const styles = StyleSheet.create({
-  brandBadge: {
-    alignSelf: "flex-start" as const,
-    alignItems: "center" as const,
-    backgroundColor: colors.primary,
-    borderRadius: 18,
-    height: 64,
-    justifyContent: "center" as const,
-    marginBottom: 20,
-    shadowColor: colors.primary,
-    shadowOffset: { height: 8, width: 0 },
-    shadowOpacity: 0.25,
-    shadowRadius: 16,
-    width: 64,
+  scrollContent: {
+    backgroundColor: colors.bg,
+    flexGrow: 1,
+    paddingBottom: 48,
+    paddingHorizontal: 22,
+    paddingTop: Platform.OS === "ios" ? 56 : 40,
   },
-  brandLogo: { color: "#FFFFFF", fontSize: 26, fontWeight: "900" },
-  heroTitle: { color: colors.navy, fontSize: 32, fontWeight: "900", lineHeight: 38, marginBottom: 8 },
-  heroSubtitle: { color: colors.muted, fontSize: 15, fontWeight: "600", lineHeight: 22 },
-  formCard: {
+  headerArea: {
+    marginBottom: 24,
+  },
+  brandRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 16,
+  },
+  brandBadge: {
+    alignItems: "center",
+    backgroundColor: colors.primary,
+    borderRadius: 16,
+    height: 54,
+    justifyContent: "center",
+    shadowColor: colors.primary,
+    shadowOffset: { height: 6, width: 0 },
+    shadowOpacity: 0.28,
+    shadowRadius: 12,
+    width: 54,
+  },
+  brandBadgeTag: {
+    alignItems: "center",
+    backgroundColor: colors.primaryMuted,
+    borderColor: "#FFD4C2",
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  brandDot: {
+    backgroundColor: colors.primary,
+    borderRadius: 999,
+    height: 7,
+    width: 7,
+  },
+  brandTagText: {
+    color: colors.primary,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+  },
+  heroTitle: {
+    color: colors.navy,
+    fontSize: 28,
+    fontWeight: "900",
+    letterSpacing: -0.4,
+    lineHeight: 34,
+    marginBottom: 6,
+  },
+  heroSubtitle: {
+    color: colors.muted,
+    fontSize: 14,
+    fontWeight: "500",
+    lineHeight: 20,
+  },
+
+  /* Segmented Control */
+  segmentedContainer: {
+    backgroundColor: "#F1F5F9",
+    borderRadius: 12,
+    flexDirection: "row",
+    marginBottom: 20,
+    padding: 4,
+  },
+  segmentTab: {
+    alignItems: "center",
+    borderRadius: 10,
+    flex: 1,
+    paddingVertical: 10,
+  },
+  segmentTabActive: {
+    backgroundColor: "#FFFFFF",
+    shadowColor: "#000",
+    shadowOffset: { height: 2, width: 0 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+  },
+  segmentTabText: {
+    color: colors.muted,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  segmentTabTextActive: {
+    color: colors.navy,
+    fontWeight: "900",
+  },
+
+  /* Card Container */
+  cardContainer: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
     borderRadius: 20,
     borderWidth: 1,
-    gap: 18,
-    padding: 24,
-    shadowColor: colors.navy,
+    gap: 16,
+    padding: 22,
+    shadowColor: "#0F172A",
     shadowOffset: { height: 4, width: 0 },
     shadowOpacity: 0.04,
-    shadowRadius: 12,
+    shadowRadius: 16,
   },
-  formSectionTitle: { color: colors.navy, fontSize: 17, fontWeight: "900", marginBottom: 2 },
-  fieldGroup: { gap: 6 },
-  fieldLabel: { color: colors.navy, fontSize: 12, fontWeight: "900", textTransform: "uppercase" as const },
+  cardHeader: {
+    gap: 3,
+    marginBottom: 2,
+  },
+  cardTitle: {
+    color: colors.navy,
+    fontSize: 18,
+    fontWeight: "900",
+  },
+  cardSubtitle: {
+    color: colors.muted,
+    fontSize: 13,
+    fontWeight: "500",
+  },
+
+  /* Form Elements */
+  fieldGroup: {
+    gap: 6,
+  },
+  fieldLabel: {
+    color: colors.navyLight,
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.2,
+  },
   inputWrapper: {
-    alignItems: "center" as const,
-    backgroundColor: colors.bg,
+    alignItems: "center",
+    backgroundColor: colors.softSurface,
     borderColor: colors.border,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1.5,
-    flexDirection: "row" as const,
+    flexDirection: "row",
     height: 52,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
   },
-  inputPrefix: { fontSize: 16, marginRight: 8 },
+  inputWrapperFocused: {
+    backgroundColor: "#FFFFFF",
+    borderColor: colors.primary,
+    shadowColor: colors.primary,
+    shadowOffset: { height: 2, width: 0 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+  },
+  inputIconBox: {
+    marginRight: 10,
+  },
   inputField: {
     color: colors.ink,
+    flex: 1,
     fontSize: 15,
     fontWeight: "600",
-    height: "100%" as const,
-    includeFontPadding: false,
+    height: "100%",
     padding: 0,
   },
+  eyeToggle: {
+    padding: 4,
+  },
+
+  /* Banners */
   errorBanner: {
     backgroundColor: colors.dangerLight,
     borderColor: "#FECACA",
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
     padding: 12,
   },
-  errorText: { color: colors.danger, fontSize: 13, fontWeight: "700", lineHeight: 19 },
+  errorText: {
+    color: colors.danger,
+    fontSize: 13,
+    fontWeight: "700",
+    lineHeight: 18,
+  },
   noticeBanner: {
-    backgroundColor: "#F0FDF4",
+    backgroundColor: colors.successLight,
     borderColor: "#BBF7D0",
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
     padding: 12,
   },
-  noticeText: { color: colors.success, fontSize: 13, fontWeight: "700", lineHeight: 19 },
-  factorSection: { gap: 8 },
+  noticeText: {
+    color: colors.success,
+    fontSize: 13,
+    fontWeight: "700",
+    lineHeight: 18,
+  },
+
+  /* Buttons */
+  primaryButton: {
+    alignItems: "center",
+    backgroundColor: colors.primary,
+    borderRadius: 12,
+    height: 52,
+    justifyContent: "center",
+    marginTop: 4,
+    shadowColor: colors.primary,
+    shadowOffset: { height: 6, width: 0 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+  },
+  primaryButtonDisabled: {
+    opacity: 0.5,
+  },
+  buttonInner: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+  },
+  primaryButtonText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "900",
+    letterSpacing: 0.2,
+  },
+  secondaryAction: {
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: 10,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 46,
+  },
+  secondaryActionText: {
+    color: colors.navy,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  backAction: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 40,
+  },
+  backActionText: {
+    color: colors.muted,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+
+  /* Divider */
+  dividerRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 14,
+    marginVertical: 4,
+  },
+  dividerLine: {
+    backgroundColor: colors.border,
+    flex: 1,
+    height: 1,
+  },
+  dividerLabel: {
+    color: colors.mutedLight,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+  },
+
+  /* Google Button */
+  googleButton: {
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    height: 50,
+    justifyContent: "center",
+  },
+  googleButtonDisabled: {
+    opacity: 0.5,
+  },
+  googleInner: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+  },
+  googleButtonText: {
+    color: colors.navy,
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  /* Registration Perks */
+  perksList: {
+    gap: 14,
+    marginVertical: 4,
+  },
+  perkRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: 12,
+  },
+  perkIconWrap: {
+    alignItems: "center",
+    backgroundColor: colors.primaryMuted,
+    borderRadius: 8,
+    height: 28,
+    justifyContent: "center",
+    marginTop: 2,
+    width: 28,
+  },
+  perkTitle: {
+    color: colors.navy,
+    fontSize: 14,
+    fontWeight: "800",
+    marginBottom: 2,
+  },
+  perkDesc: {
+    color: colors.body,
+    fontSize: 12,
+    fontWeight: "500",
+    lineHeight: 17,
+  },
+
+  reqBox: {
+    backgroundColor: colors.softSurface,
+    borderColor: colors.border,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 4,
+    padding: 14,
+  },
+  reqHeader: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 0.5,
+    marginBottom: 4,
+  },
+  reqItem: {
+    color: colors.navy,
+    fontSize: 12,
+    fontWeight: "600",
+    lineHeight: 18,
+  },
+
+  /* 2FA Factors */
+  factorSection: {
+    gap: 8,
+  },
   factorButton: {
     backgroundColor: colors.surface,
-    borderColor: "#E5E7EB",
-    borderRadius: 8,
+    borderColor: colors.border,
+    borderRadius: 10,
     borderWidth: 1,
-    justifyContent: "center" as const,
-    minHeight: 48,
+    minHeight: 46,
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
@@ -588,100 +1057,80 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryMuted,
     borderColor: colors.primary,
   },
-  factorButtonText: { color: colors.ink, fontSize: 14, fontWeight: "800" },
-  factorButtonTextActive: { color: colors.primary },
-  factorDestination: { color: colors.muted, fontSize: 12, fontWeight: "600", marginTop: 2 },
-  primaryButton: {
-    alignItems: "center" as const,
-    backgroundColor: colors.primary,
-    borderRadius: 14,
-    height: 54,
-    justifyContent: "center" as const,
-    marginTop: 4,
-    shadowColor: colors.primary,
-    shadowOffset: { height: 6, width: 0 },
-    shadowOpacity: 0.2,
-    shadowRadius: 14,
+  factorButtonText: {
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: "800",
   },
-  primaryButtonDisabled: { opacity: 0.5 },
-  primaryButtonText: { color: "#FFFFFF", fontSize: 16, fontWeight: "900", letterSpacing: 0.3 },
-  secondaryAction: {
-    alignItems: "center" as const,
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderRadius: 8,
-    borderWidth: 1,
-    justifyContent: "center" as const,
-    minHeight: 48,
+  factorButtonTextActive: {
+    color: colors.primary,
   },
-  secondaryActionText: { color: colors.ink, fontSize: 14, fontWeight: "800" },
-  backAction: {
-    alignItems: "center" as const,
-    justifyContent: "center" as const,
-    minHeight: 44,
+  factorDestination: {
+    color: colors.muted,
+    fontSize: 12,
+    fontWeight: "500",
+    marginTop: 2,
   },
-  backActionText: { color: colors.muted, fontSize: 14, fontWeight: "800" },
-  dividerRow: { alignItems: "center" as const, flexDirection: "row" as const, gap: 16, marginVertical: 20, paddingHorizontal: 12 },
-  dividerLine: { backgroundColor: colors.border, flex: 1, height: 1 },
-  dividerLabel: { color: colors.mutedLight, fontSize: 12, fontWeight: "700" },
-  googleButton: {
-    alignItems: "center" as const,
-    backgroundColor: colors.surface,
-    borderColor: "#E5E7EB",
-    borderRadius: 14,
-    borderWidth: 1.5,
-    height: 54,
-    justifyContent: "center" as const,
+
+  /* Other States */
+  signedInContainer: {
+    alignItems: "center",
+    backgroundColor: colors.bg,
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: 28,
   },
-  googleButtonDisabled: { opacity: 0.5 },
-  googleIconCircle: {
-    alignItems: "center" as const,
-    backgroundColor: "#F3F4F6",
-    borderRadius: 10,
-    height: 32,
-    justifyContent: "center" as const,
-    width: 32,
-  },
-  googleButtonText: { color: colors.navy, fontSize: 15, fontWeight: "800" },
   pillButton: {
-    alignItems: "center" as const,
-    borderRadius: 12,
+    alignItems: "center",
+    borderRadius: 10,
     borderWidth: 1.5,
     flex: 1,
     height: 42,
-    justifyContent: "center" as const,
+    justifyContent: "center",
   },
-  pillButtonText: { color: colors.navy, fontSize: 14, fontWeight: "800" },
-  footerPrompt: { color: colors.muted, fontSize: 14, fontWeight: "600", marginBottom: 4 },
-  footerLink: { color: colors.primary, fontSize: 15, fontWeight: "900" },
+  pillButtonText: {
+    color: colors.navy,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  footerPrompt: {
+    color: colors.muted,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  footerLink: {
+    color: colors.primary,
+    fontSize: 14,
+    fontWeight: "900",
+  },
   warningCard: {
     backgroundColor: colors.dangerLight,
     borderColor: "#FECACA",
-    borderRadius: 16,
-    borderWidth: 1,
-    gap: 8,
-    marginBottom: 20,
-    padding: 16,
-  },
-  warningTitle: { color: colors.danger, fontSize: 15, fontWeight: "900" },
-  warningText: { color: colors.danger, fontSize: 13, fontWeight: "600", lineHeight: 19, opacity: 0.85 },
-  syncCard: {
-    backgroundColor: colors.primaryMuted,
-    borderColor: "#FFD6C4",
-    borderRadius: 16,
+    borderRadius: 12,
     borderWidth: 1,
     gap: 4,
-    marginBottom: 20,
-    padding: 16,
+    marginBottom: 16,
+    padding: 14,
   },
-  syncTitle: { color: colors.navy, fontSize: 15, fontWeight: "900" },
-  syncText: { color: colors.muted, fontSize: 13, fontWeight: "600", lineHeight: 19 },
-  hidden: { display: "none" as const },
+  warningTitle: {
+    color: colors.danger,
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  warningText: {
+    color: colors.danger,
+    fontSize: 12,
+    fontWeight: "600",
+    lineHeight: 17,
+  },
+  hidden: {
+    display: "none",
+  },
 });
 
 function secondFactorInstruction(option: SecondFactorOption | null) {
   if (option?.destination) {
-    return `Enter the code sent to ${option.destination}.`;
+    return `Enter the verification code sent to ${option.destination}.`;
   }
   if (option?.strategy === "totp") {
     return "Enter the current code from your authenticator app.";
@@ -707,14 +1156,12 @@ function secondFactorNotice(option: SecondFactorOption, resent = false) {
 
 function LegalFooter() {
   return (
-    <View style={{ marginTop: 24, paddingHorizontal: 16, alignItems: "center" }}>
-      <Text style={{ color: colors.muted, fontSize: 12, fontWeight: "600", textAlign: "center", lineHeight: 18 }}>
+    <View style={{ marginTop: 24, paddingHorizontal: 12, alignItems: "center" }}>
+      <Text style={{ color: colors.mutedLight, fontSize: 11, fontWeight: "600", textAlign: "center", lineHeight: 17 }}>
         By continuing, you agree to 1HandIndia's{" "}
-        <Text style={{ color: colors.primary, fontWeight: "800" }} onPress={() => void WebBrowser.openBrowserAsync("https://1handindia.com/terms-and-conditions")}>Terms of Service</Text>,{" "}
-        <Text style={{ color: colors.primary, fontWeight: "800" }} onPress={() => void WebBrowser.openBrowserAsync("https://1handindia.com/privacy-policy")}>Privacy Policy</Text>,{" "}
-        <Text style={{ color: colors.primary, fontWeight: "800" }} onPress={() => void WebBrowser.openBrowserAsync("https://1handindia.com/refund-return-policy")}>Return Policy</Text>,{" "}
-        <Text style={{ color: colors.primary, fontWeight: "800" }} onPress={() => void WebBrowser.openBrowserAsync("https://1handindia.com/shipping-policy")}>Shipping Policy</Text>, and{" "}
-        <Text style={{ color: colors.primary, fontWeight: "800" }} onPress={() => void WebBrowser.openBrowserAsync("https://1handindia.com/seller-policy")}>Seller Policy</Text>.
+        <Text style={{ color: colors.primary, fontWeight: "800" }} onPress={() => void WebBrowser.openBrowserAsync("https://1handindia.com/terms-and-conditions")}>Terms</Text>,{" "}
+        <Text style={{ color: colors.primary, fontWeight: "800" }} onPress={() => void WebBrowser.openBrowserAsync("https://1handindia.com/privacy-policy")}>Privacy</Text>, and{" "}
+        <Text style={{ color: colors.primary, fontWeight: "800" }} onPress={() => void WebBrowser.openBrowserAsync("https://1handindia.com/seller-policy")}>Partner Policies</Text>.
       </Text>
     </View>
   );

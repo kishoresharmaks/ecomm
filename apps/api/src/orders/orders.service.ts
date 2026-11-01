@@ -4211,6 +4211,11 @@ export class OrdersService {
 
     const sellerShipment = sellerShipmentForPermission;
     const nextStatus = dto.status ?? previousDelivery?.status ?? DeliveryStatus.PENDING;
+
+    if (options.deliveryPartnerOnly && nextStatus === DeliveryStatus.DELIVERED) {
+      this.assertDeliveryWithinGeofence(order, dto);
+    }
+
     const nextMode = options.deliveryPartnerOnly
       ? (previousDelivery?.deliveryMode ?? DeliveryMode.LOCAL_DELIVERY_PARTNER)
       : options.sellerOnly
@@ -4337,6 +4342,11 @@ export class OrdersService {
       );
     }
 
+    const geofenceNote =
+      options.deliveryPartnerOnly && nextStatus === DeliveryStatus.DELIVERED
+        ? this.geofenceProofNote(order, dto)
+        : null;
+
     const result = await this.prisma.client.$transaction(async (tx) => {
       if (nextDeliveryPartnerUserId) {
         const newOrderCodAmountPaise = this.pendingCodAmountForPartnerAssignment(
@@ -4399,7 +4409,12 @@ export class OrdersService {
                 : {}),
               ...(dto.deliveryNote !== undefined ? { deliveryNote: dto.deliveryNote ?? null } : {}),
               ...(dto.receiverName !== undefined ? { receiverName: dto.receiverName ?? null } : {}),
-              ...(dto.proofNote !== undefined ? { proofNote: dto.proofNote ?? null } : {}),
+              ...(dto.proofNote !== undefined || geofenceNote !== null
+                ? {
+                    proofNote:
+                      [dto.proofNote?.trim(), geofenceNote].filter(Boolean).join(" ") || null,
+                  }
+                : {}),
               ...(dto.proofReference !== undefined
                 ? { proofReference: dto.proofReference ?? null }
                 : {}),
@@ -4434,7 +4449,8 @@ export class OrdersService {
                 : null,
               deliveryNote: dto.deliveryNote ?? null,
               receiverName: dto.receiverName ?? null,
-              proofNote: dto.proofNote ?? null,
+              proofNote:
+                [dto.proofNote?.trim(), geofenceNote].filter(Boolean).join(" ") || null,
               proofReference: dto.proofReference ?? null,
               status: nextOrderDeliveryStatus,
             },
@@ -5744,6 +5760,108 @@ export class OrdersService {
           : "Delivery status cannot move beyond its final step.",
       );
     }
+  }
+
+  private assertDeliveryWithinGeofence(
+    order: { shippingAddressSnapshot: Prisma.JsonValue | null },
+    dto: UpdateDeliveryDto,
+  ) {
+    const shippingAddress = this.readShippingAddressSnapshot(order.shippingAddressSnapshot);
+    const destinationLat = shippingAddress?.latitude;
+    const destinationLng = shippingAddress?.longitude;
+
+    if (
+      destinationLat === null ||
+      destinationLat === undefined ||
+      destinationLng === null ||
+      destinationLng === undefined ||
+      !Number.isFinite(destinationLat) ||
+      !Number.isFinite(destinationLng)
+    ) {
+      return;
+    }
+
+    if (
+      dto.currentLatitude === undefined ||
+      dto.currentLatitude === null ||
+      dto.currentLongitude === undefined ||
+      dto.currentLongitude === null ||
+      !Number.isFinite(dto.currentLatitude) ||
+      !Number.isFinite(dto.currentLongitude)
+    ) {
+      throw new BadRequestException(
+        "Current GPS coordinates are required to verify delivery at the destination.",
+      );
+    }
+
+    const distanceMeters = this.haversineDistanceMeters(
+      dto.currentLatitude,
+      dto.currentLongitude,
+      destinationLat,
+      destinationLng,
+    );
+
+    const maxRadiusMeters = 150;
+    if (distanceMeters > maxRadiusMeters) {
+      throw new BadRequestException(
+        `You are ${Math.round(distanceMeters)}m away from the delivery pin. Delivery can only be marked completed within ${maxRadiusMeters}m of the customer address.`,
+      );
+    }
+  }
+
+  private geofenceProofNote(
+    order: { shippingAddressSnapshot: Prisma.JsonValue | null },
+    dto: UpdateDeliveryDto,
+  ): string | null {
+    if (
+      dto.currentLatitude === undefined ||
+      dto.currentLatitude === null ||
+      dto.currentLongitude === undefined ||
+      dto.currentLongitude === null ||
+      !Number.isFinite(dto.currentLatitude) ||
+      !Number.isFinite(dto.currentLongitude)
+    ) {
+      return null;
+    }
+
+    const shippingAddress = this.readShippingAddressSnapshot(order.shippingAddressSnapshot);
+    const destinationLat = shippingAddress?.latitude;
+    const destinationLng = shippingAddress?.longitude;
+
+    if (
+      destinationLat !== null &&
+      destinationLat !== undefined &&
+      destinationLng !== null &&
+      destinationLng !== undefined &&
+      Number.isFinite(destinationLat) &&
+      Number.isFinite(destinationLng)
+    ) {
+      const distanceMeters = Math.round(
+        this.haversineDistanceMeters(
+          dto.currentLatitude,
+          dto.currentLongitude,
+          destinationLat,
+          destinationLng,
+        ),
+      );
+      return `[GPS Verified: ${distanceMeters}m from pin (${dto.currentLatitude.toFixed(6)}, ${dto.currentLongitude.toFixed(6)})]`;
+    }
+
+    return `[GPS Recorded: (${dto.currentLatitude.toFixed(6)}, ${dto.currentLongitude.toFixed(6)})]`;
+  }
+
+  private haversineDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+    const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+    const earthRadiusMeters = 6_371_000;
+    const dLat = toRadians(lat2 - lat1);
+    const dLon = toRadians(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRadians(lat1)) *
+        Math.cos(toRadians(lat2)) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
+    return earthRadiusMeters * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
   private assertOrderStatusTransition(current: OrderStatus, next: OrderStatus) {

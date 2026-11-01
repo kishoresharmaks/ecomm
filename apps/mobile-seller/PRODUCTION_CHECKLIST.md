@@ -13,7 +13,7 @@ Use it for every preview, internal, closed-testing, and production release. Do n
 | Workspace package | `@indihub/mobile-seller` |
 | Expo slug | `onehandindia-seller` |
 | Expo owner | `onehandindiasteam` |
-| EAS project ID | `e017cb61-41d7-4e0f-9268-573106ddd729` |
+| EAS project ID | `6cf13828-ce64-4e04-aadf-cfd59256a3db` |
 | Android package | `com.onehandindia.seller` |
 | URL scheme | `onehandindia-seller` |
 | Marketing version | `1.0.0` |
@@ -90,7 +90,7 @@ These values may be embedded in the application. They are not private secrets.
 - [ ] `EXPO_PUBLIC_API_URL=https://api.1handindia.com/api`
 - [ ] `EXPO_PUBLIC_SELLER_PORTAL_URL=https://1handindia.com`
 - [ ] `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` matches the production Clerk instance.
-- [ ] `EXPO_PUBLIC_EAS_PROJECT_ID=e017cb61-41d7-4e0f-9268-573106ddd729`
+- [ ] `EXPO_PUBLIC_EAS_PROJECT_ID=6cf13828-ce64-4e04-aadf-cfd59256a3db`
 - [ ] `EXPO_PUBLIC_SENTRY_DSN` is set when production monitoring is enabled.
 - [ ] `EXPO_PUBLIC_SENTRY_TUNNEL_URL` is set only when the configured Sentry tunnel is deployed.
 

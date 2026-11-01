@@ -47,6 +47,8 @@ export type DeliveryOrder = {
   currency: string;
   buyerTotalMinor?: number | null;
   buyerCurrency?: string | null;
+  distanceKm?: number | null;
+  distanceAccuracy?: "ROAD_ROUTE" | "STRAIGHT_LINE" | "UNAVAILABLE" | string | null;
   createdAt?: string;
   customer?: { email?: string | null; phone?: string | null; fullName?: string | null };
   shippingAddressSnapshot?: AddressSnapshot | null;
@@ -133,6 +135,8 @@ export type DeliveryOrderShipment = {
   trackingReference?: string | null;
   estimatedDeliveryDate?: string | null;
   deliveryNote?: string | null;
+  distanceKm?: number | null;
+  distanceAccuracy?: "ROAD_ROUTE" | "STRAIGHT_LINE" | "UNAVAILABLE" | string | null;
 };
 
 export type DeliveryAttempt = {
@@ -231,6 +235,8 @@ export type DeliveryUpdatePayload = {
   codCollected?: boolean;
   codCollectedAmountPaise?: number | undefined;
   codCollectionNote?: string | undefined;
+  currentLatitude?: number | undefined;
+  currentLongitude?: number | undefined;
 };
 
 export function getDeliveryAccess(auth: MobileAuthHeaders) {
@@ -321,6 +327,31 @@ export function findCodPayment(order?: DeliveryOrder | null) {
 }
 
 export function sellerToCustomerDistanceLabel(order?: DeliveryOrder | null) {
+  if (typeof order?.distanceKm === "number" && Number.isFinite(order.distanceKm)) {
+    const isRoad = order.distanceAccuracy !== "STRAIGHT_LINE";
+    const prefix = isRoad ? "Road distance" : "Approx seller to customer";
+    return `${prefix}: ${formatDistanceKm(roundDistanceKm(order.distanceKm))}`;
+  }
+
+  const shipments = order?.shipments ?? [];
+  const serverRoadDistances = shipments
+    .filter(
+      (s): s is DeliveryOrderShipment & { distanceKm: number } =>
+        typeof s.distanceKm === "number" &&
+        Number.isFinite(s.distanceKm) &&
+        s.distanceAccuracy !== "STRAIGHT_LINE",
+    )
+    .map((s) => roundDistanceKm(s.distanceKm));
+
+  if (serverRoadDistances.length > 0) {
+    const min = Math.min(...serverRoadDistances);
+    const max = Math.max(...serverRoadDistances);
+    if (serverRoadDistances.length === 1 || Math.abs(max - min) < 0.05) {
+      return `Road distance: ${formatDistanceKm(min)}`;
+    }
+    return `Road distance: ${formatDistanceKm(min)}-${formatDistanceKm(max)}`;
+  }
+
   const distances = sellerToCustomerDistancesKm(order);
   if (distances.length === 0) return null;
   const min = Math.min(...distances);
@@ -331,15 +362,42 @@ export function sellerToCustomerDistanceLabel(order?: DeliveryOrder | null) {
   return `Approx seller to customer: ${formatDistanceKm(min)}-${formatDistanceKm(max)}`;
 }
 
+export function shipmentDistanceLabel(
+  shipment: DeliveryOrderShipment,
+  destinationAddress?: AddressSnapshot | null,
+): string | null {
+  if (typeof shipment.distanceKm === "number" && Number.isFinite(shipment.distanceKm)) {
+    const isRoad = shipment.distanceAccuracy !== "STRAIGHT_LINE";
+    const prefix = isRoad ? "Road distance" : "Approx distance";
+    return `${prefix}: ${formatDistanceKm(roundDistanceKm(shipment.distanceKm))}`;
+  }
+
+  const destination = coordinatesFromSnapshot(destinationAddress);
+  const origin = coordinatesFromSnapshot(shipment.seller?.pickupAddress);
+  if (origin && destination) {
+    const distanceKm = roundDistanceKm(
+      haversineKm(origin.latitude, origin.longitude, destination.latitude, destination.longitude),
+    );
+    return `Approx distance: ${formatDistanceKm(distanceKm)}`;
+  }
+
+  return null;
+}
+
 export function sellerToCustomerDistancesKm(order?: DeliveryOrder | null) {
   const destination = coordinatesFromSnapshot(order?.shippingAddressSnapshot);
-  if (!destination) return [];
   const seenSellerIds = new Set<string>();
   return (order?.shipments ?? [])
     .flatMap((shipment) => {
       const sellerKey = shipment.seller?.id ?? shipment.sellerId ?? shipment.id;
       if (seenSellerIds.has(sellerKey)) return [];
       seenSellerIds.add(sellerKey);
+
+      if (typeof shipment.distanceKm === "number" && Number.isFinite(shipment.distanceKm)) {
+        return [roundDistanceKm(shipment.distanceKm)];
+      }
+
+      if (!destination) return [];
       const origin = coordinatesFromSnapshot(shipment.seller?.pickupAddress);
       return origin ? [roundDistanceKm(haversineKm(origin.latitude, origin.longitude, destination.latitude, destination.longitude))] : [];
     })

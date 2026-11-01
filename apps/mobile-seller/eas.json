@@ -1,5 +1,5 @@
 {
-   "cli": {
+  "cli": {
     "version": ">= 16.0.0",
     "appVersionSource": "remote"
   },
@@ -11,8 +11,7 @@
         "EXPO_PUBLIC_APP_ENV": "development",
         "EXPO_PUBLIC_API_URL": "https://api.1handindia.com/api",
         "EXPO_PUBLIC_SELLER_PORTAL_URL": "https://1handindia.com",
-        "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuMWhhbmRpbmRpYS5jb20k",
-        "EXPO_PUBLIC_EAS_PROJECT_ID": "e017cb61-41d7-4e0f-9268-573106ddd729"
+        "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuMWhhbmRpbmRpYS5jb20k"
       },
       "android": {
         "buildType": "apk"
@@ -24,8 +23,7 @@
         "EXPO_PUBLIC_APP_ENV": "staging",
         "EXPO_PUBLIC_API_URL": "https://api.1handindia.com/api",
         "EXPO_PUBLIC_SELLER_PORTAL_URL": "https://1handindia.com",
-        "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuMWhhbmRpbmRpYS5jb20k",
-        "EXPO_PUBLIC_EAS_PROJECT_ID": "e017cb61-41d7-4e0f-9268-573106ddd729"
+        "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuMWhhbmRpbmRpYS5jb20k"
       },
       "android": {
         "buildType": "apk"
@@ -33,13 +31,16 @@
     },
     "production": {
       "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
       "env": {
         "EXPO_PUBLIC_APP_ENV": "production",
         "EXPO_PUBLIC_API_URL": "https://api.1handindia.com/api",
         "EXPO_PUBLIC_SELLER_PORTAL_URL": "https://1handindia.com",
-        "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuMWhhbmRpbmRpYS5jb20k",
-        "EXPO_PUBLIC_EAS_PROJECT_ID": "e017cb61-41d7-4e0f-9268-573106ddd729"
+        "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuMWhhbmRpbmRpYS5jb20k"
       }
     }
   }
 }
+

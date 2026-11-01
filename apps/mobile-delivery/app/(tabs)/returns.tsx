@@ -57,9 +57,10 @@ export default function DeliveryReturnsScreen() {
 }
 
 function ReturnCard({ pickup }: { pickup: ReturnDetail }) {
-  const firstShipment = pickup.reverseShipments[0];
-  const allAccepted = pickup.reverseShipments.every((shipment) => shipment.assignmentStatus === "ACCEPTED");
-  const sellerCount = new Set(pickup.reverseShipments.map((shipment) => shipment.sellerId)).size;
+  const reverseShipments = pickup.reverseShipments ?? [];
+  const firstShipment = reverseShipments[0];
+  const allAccepted = reverseShipments.length > 0 && reverseShipments.every((shipment) => shipment.assignmentStatus === "ACCEPTED");
+  const sellerCount = new Set(reverseShipments.map((shipment) => shipment.sellerId)).size;
 
   return (
     <Link href={`/returns/${encodeURIComponent(pickup.requestNumber)}` as never} asChild>

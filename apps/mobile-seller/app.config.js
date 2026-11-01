@@ -3,9 +3,11 @@
 
 const fs = require("node:fs");
 
+const { withAndroidManifest, withGradleProperties } = require("expo/config-plugins");
+
 const sentryOrganization = process.env.SENTRY_ORG ?? process.env.EXPO_PUBLIC_SENTRY_ORG;
 const sentryProject = process.env.SENTRY_PROJECT ?? process.env.EXPO_PUBLIC_SENTRY_PROJECT;
-const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? "e017cb61-41d7-4e0f-9268-573106ddd729";
+const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? "6cf13828-ce64-4e04-aadf-cfd59256a3db";
 const apsEnvironment = process.env.EXPO_PUBLIC_APP_ENV === "production" ? "production" : "development";
 const androidGoogleServicesFile =
   process.env.GOOGLE_SERVICES_JSON ??
@@ -28,6 +30,34 @@ const sentryPlugin =
       ]
     : [];
 
+function withAndroidPlayStoreCompliance(config) {
+  config = withAndroidManifest(config, (modConfig) => {
+    const mainActivity = modConfig.modResults.manifest.application?.[0]?.activity?.find(
+      (a) => a.$?.["android:name"] === ".MainActivity"
+    );
+    if (mainActivity) {
+      mainActivity.$["android:resizeableActivity"] = "true";
+    }
+    return modConfig;
+  });
+
+  config = withGradleProperties(config, (modConfig) => {
+    const existing = modConfig.modResults.find((item) => item.key === "android.enableResourceOptimizations");
+    if (!existing) {
+      modConfig.modResults.push({
+        type: "property",
+        key: "android.enableResourceOptimizations",
+        value: "true",
+      });
+    } else {
+      existing.value = "true";
+    }
+    return modConfig;
+  });
+
+  return config;
+}
+
 module.exports = {
   expo: {
     name: "1HandIndia Seller",
@@ -35,6 +65,7 @@ module.exports = {
     owner: "onehandindiasteam",
     scheme: "onehandindia-seller",
     version: "1.0.0",
+    privacyPolicy: "https://1handindia.com/privacy-policy",
     orientation: "portrait",
     userInterfaceStyle: "light",
     icon: "./assets/icon.png",
@@ -105,6 +136,7 @@ module.exports = {
         },
       ],
       "expo-sharing",
+      withAndroidPlayStoreCompliance,
     ],
     experiments: {
       typedRoutes: true,

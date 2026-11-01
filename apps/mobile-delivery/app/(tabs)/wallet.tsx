@@ -49,10 +49,10 @@ export default function DeliveryWalletScreen() {
       </View>
       <Card>
         <Text style={{ color: "#123A5A", fontSize: 18, fontWeight: "900" }}>COD handover</Text>
-        {profileQuery.data?.deliveryProfile.razorpayVirtualUpiId ? (
+        {profileQuery.data?.deliveryProfile?.razorpayVirtualUpiId ? (
           <>
             <Text selectable style={{ color: "#ED3500", fontSize: 18, fontWeight: "900", marginTop: 8 }}>
-              {profileQuery.data.deliveryProfile.razorpayVirtualUpiId}
+              {profileQuery.data?.deliveryProfile?.razorpayVirtualUpiId}
             </Text>
             <Text style={{ color: "#6B7280", marginTop: 8 }}>
               Deposit collected COD here to reduce COD exposure automatically after Razorpay confirms the transfer.

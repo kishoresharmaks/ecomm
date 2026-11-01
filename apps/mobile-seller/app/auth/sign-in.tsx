@@ -56,7 +56,6 @@ export default function SellerSignInScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [submitAction, setSubmitAction] = useState<SubmitAction>(null);
   const [syncRetryCount, setSyncRetryCount] = useState(0);
-  const [shouldAutoContinue, setShouldAutoContinue] = useState(false);
   const [availableSecondFactors, setAvailableSecondFactors] = useState<SecondFactorOption[]>([]);
   const [selectedSecondFactor, setSelectedSecondFactor] = useState<SecondFactorOption | null>(null);
   const clerkPublishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim();
@@ -78,10 +77,10 @@ export default function SellerSignInScreen() {
   }, [sellerAuth.enabled]);
 
   useEffect(() => {
-    if (isSignedIn && sellerAuth.enabled && shouldAutoContinue) {
+    if (isSignedIn && sellerAuth.enabled) {
       router.replace("/(tabs)");
     }
-  }, [sellerAuth.enabled, isSignedIn, router, shouldAutoContinue]);
+  }, [sellerAuth.enabled, isSignedIn, router]);
 
   async function activateSession(resource: ClerkSignInResource) {
     if (!resource.createdSessionId || !signIn.setActive) {
@@ -89,7 +88,6 @@ export default function SellerSignInScreen() {
     }
 
     await signIn.setActive({ session: resource.createdSessionId });
-    setShouldAutoContinue(true);
     setSyncRetryCount(0);
     return true;
   }
@@ -245,7 +243,6 @@ export default function SellerSignInScreen() {
 
       if (result.createdSessionId && result.setActive) {
         await result.setActive({ session: result.createdSessionId });
-        setShouldAutoContinue(true);
         setSyncRetryCount(0);
         return;
       }
@@ -298,7 +295,6 @@ export default function SellerSignInScreen() {
       const result = await signUp.signUp.attemptEmailAddressVerification({ code: code.trim() });
       if (result.createdSessionId) {
         await signUp.setActive({ session: result.createdSessionId });
-        setShouldAutoContinue(true);
         return;
       }
 
@@ -315,7 +311,6 @@ export default function SellerSignInScreen() {
     setSubmitAction("sign-out");
     try {
       await signOut();
-      setShouldAutoContinue(false);
       setSyncRetryCount(0);
     } catch (caught) {
       setError(mobileSellerAuthErrorMessage(caught));

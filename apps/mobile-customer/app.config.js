@@ -66,11 +66,6 @@ module.exports = {
     icon: "./assets/icon.png",
     backgroundColor: "#FFFCFB",
     primaryColor: "#ED3500",
-    splash: {
-      image: "./assets/splash-logo.png",
-      resizeMode: "contain",
-      backgroundColor: "#FFFCFB",
-    },
     android: {
       package: "com.onehandindia.customer",
       ...(androidGoogleServicesFile ? { googleServicesFile: androidGoogleServicesFile } : {}),

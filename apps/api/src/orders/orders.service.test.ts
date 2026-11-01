@@ -1117,6 +1117,73 @@ describe("OrdersService", () => {
     expect(resMixed?.items[0]?.sellerId).toBe("seller_1");
     expect(resMixed?.items.some((item: { sellerId: string }) => item.sellerId === "seller_2")).toBe(false);
   });
+
+  it("enforces geofenced delivery proof within 150m of destination pin", () => {
+    const service = new OrdersService(
+      {} as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+    );
+
+    const assertGeofence = (
+      service as unknown as {
+        assertDeliveryWithinGeofence: (
+          order: { shippingAddressSnapshot: unknown },
+          dto: { currentLatitude?: number; currentLongitude?: number },
+        ) => void;
+      }
+    ).assertDeliveryWithinGeofence.bind(service);
+
+    const orderWithCoords = {
+      shippingAddressSnapshot: {
+        latitude: 17.446692,
+        longitude: 78.35912,
+      },
+    };
+
+    // Missing GPS coordinates when destination pin is present throws
+    expect(() => assertGeofence(orderWithCoords, {})).toThrow(BadRequestException);
+    expect(() => assertGeofence(orderWithCoords, {})).toThrow(
+      "Current GPS coordinates are required to verify delivery at the destination.",
+    );
+
+    // Far away (>150m, e.g. ~1km away at 17.455, 78.359) throws
+    expect(() =>
+      assertGeofence(orderWithCoords, {
+        currentLatitude: 17.455,
+        currentLongitude: 78.359,
+      }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      assertGeofence(orderWithCoords, {
+        currentLatitude: 17.455,
+        currentLongitude: 78.359,
+      }),
+    ).toThrow(/away from the delivery pin/);
+
+    // Close by (<150m, e.g. ~35m away at 17.447, 78.35912) passes cleanly
+    expect(() =>
+      assertGeofence(orderWithCoords, {
+        currentLatitude: 17.447,
+        currentLongitude: 78.35912,
+      }),
+    ).not.toThrow();
+
+    // No coordinates in destination snapshot passes cleanly
+    expect(() =>
+      assertGeofence({ shippingAddressSnapshot: { line1: "Test street" } }, {}),
+    ).not.toThrow();
+  });
 });
 
 function createOrdersPrismaMock(partners: unknown[], options: { sellerId?: string } = {}) {

@@ -91,7 +91,7 @@ export default function DeliveryDashboardScreen() {
         <Metric label="Delivered" value={deliveredCountQuery.data?.total ?? 0} note="Completed" />
         <Metric label="COD pending" value={codPendingCountQuery.data?.total ?? 0} note="Needs verification" />
         <Metric label="Wallet" value={formatPaise(walletQuery.data?.summary.availableBalancePaise ?? 0)} note="Available balance" />
-        <Metric label="COD handover" value={profileQuery.data?.deliveryProfile.razorpayVirtualUpiId ? "Ready" : "Pending"} note="Smart Collect UPI" />
+        <Metric label="COD handover" value={profileQuery.data?.deliveryProfile?.razorpayVirtualUpiId ? "Ready" : "Pending"} note="Smart Collect UPI" />
       </View>
       <Text style={{ color: "#123A5A", fontSize: 18, fontWeight: "900" }}>Today focus</Text>
       {orders.slice(0, 8).map((order) => (

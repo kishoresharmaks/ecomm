@@ -2,6 +2,7 @@ import { ClerkProvider } from "@clerk/clerk-expo";
 import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import * as SecureStore from "expo-secure-store";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef } from "react";
 import { MobileCustomerAuthProvider, useMobileCustomerAuth } from "../src/auth/mobile-auth-context";
@@ -12,6 +13,10 @@ import { initMobileTelemetry, withMobileTelemetry } from "../src/lib/mobile-tele
 import { createQueryClient } from "../src/lib/query-client";
 import { useLocationStore } from "../src/state/location-store";
 import type { SelectedLocation } from "../src/types/storefront";
+
+// Prevent the splash from auto-hiding before auth resolves.
+// Must be called at module scope (before any component renders) per expo-splash-screen SDK 50+ docs.
+SplashScreen.preventAutoHideAsync();
 
 initMobileTelemetry();
 
@@ -36,6 +41,7 @@ function RootLayout() {
     >
       <QueryClientProvider client={queryClient}>
         <MobileCustomerAuthProvider>
+          <AuthGatedSplashDismissal />
           <BrowsingLocationAccountSync />
           <MobileMarketLocationSync />
           <CustomerPushRegistration />
@@ -181,5 +187,25 @@ function CustomerPushRegistration() {
     authKey: customerAuth.authKey,
     enabled: customerAuth.enabled,
   });
+  return null;
+}
+
+/**
+ * Hides the splash screen once Clerk has finished its initial loading phase.
+ * Paired with `SplashScreen.preventAutoHideAsync()` at module scope.
+ * - "loading" → Clerk isLoaded is still false (keep splash visible).
+ * - "signed-out" | "syncing" | "ready" | "error" → Clerk resolved; safe to dismiss.
+ */
+function AuthGatedSplashDismissal() {
+  const { status } = useMobileCustomerAuth();
+
+  useEffect(() => {
+    if (status !== "loading") {
+      SplashScreen.hideAsync().catch(() => {
+        // Ignore: hideAsync rejects if the splash was already dismissed.
+      });
+    }
+  }, [status]);
+
   return null;
 }
