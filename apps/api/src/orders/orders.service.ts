@@ -10169,7 +10169,7 @@ export class OrdersService {
         estimatedDeliveryDate: shipment.estimatedDeliveryDate,
         deliveryNote: shipment.deliveryNote,
       })),
-      payments: order.payments.map((payment) => ({
+      payments: (order.payments ?? []).map((payment) => ({
         id: payment.id,
         provider: payment.provider,
         method: payment.method,
@@ -10228,7 +10228,7 @@ export class OrdersService {
                 }
               : null,
             events: order.deliveryDetail.events,
-            attempts: order.deliveryDetail.attempts.map((attempt) => ({
+            attempts: (order.deliveryDetail.attempts ?? []).map((attempt) => ({
               id: attempt.id,
               reason: attempt.reason,
               note: attempt.note,
@@ -10246,7 +10246,7 @@ export class OrdersService {
             })),
           }
         : null,
-      statusEvents: order.statusEvents.filter(
+      statusEvents: (order.statusEvents ?? []).filter(
         (event) =>
           event.statusType === StatusEventType.ORDER ||
           event.statusType === StatusEventType.DELIVERY,

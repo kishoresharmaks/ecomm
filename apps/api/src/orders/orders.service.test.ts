@@ -1248,6 +1248,85 @@ describe("OrdersService", () => {
     expect(() =>
       assertPin(order, { handoverPin: expectedPin }, DeliveryMode.LOCAL_DELIVERY_PARTNER),
     ).not.toThrow();
+
+    // 5. Customer authenticated view exposes the handover PIN
+    const safeCustomerDelivery = (
+      service as unknown as {
+        customerSafeDeliveryDetail: (
+          order: unknown,
+          options: { publicLookup: boolean },
+        ) => { handoverPin: string | null; deliveryMode: string };
+      }
+    ).customerSafeDeliveryDetail(
+      {
+        id: order.id,
+        orderNumber: order.orderNumber,
+        deliveryDetail: {
+          deliveryMode: DeliveryMode.LOCAL_DELIVERY_PARTNER,
+          status: DeliveryStatus.PENDING,
+        },
+      },
+      { publicLookup: false },
+    );
+    expect(safeCustomerDelivery.handoverPin).toBe(expectedPin);
+
+    // 6. Public tracking lookup hides the handover PIN
+    const safePublicDelivery = (
+      service as unknown as {
+        customerSafeDeliveryDetail: (
+          order: unknown,
+          options: { publicLookup: boolean },
+        ) => { handoverPin: string | null; deliveryMode: string };
+      }
+    ).customerSafeDeliveryDetail(
+      {
+        id: order.id,
+        orderNumber: order.orderNumber,
+        deliveryDetail: {
+          deliveryMode: DeliveryMode.LOCAL_DELIVERY_PARTNER,
+          status: DeliveryStatus.PENDING,
+        },
+      },
+      { publicLookup: true },
+    );
+    expect(safePublicDelivery.handoverPin).toBeNull();
+
+    // 7. Delivery partner order indicates requiresHandoverPin=true but NEVER leaks handoverPin
+    const deliveryPartnerOrder = (
+      service as unknown as {
+        toDeliveryPartnerOrder: (order: unknown) => {
+          requiresHandoverPin?: boolean;
+          handoverPin?: string;
+        };
+      }
+    ).toDeliveryPartnerOrder({
+      id: order.id,
+      orderNumber: order.orderNumber,
+      orderKind: "STANDARD",
+      deliveryStatus: DeliveryStatus.DISPATCHED,
+      paymentStatus: "PAID",
+      totalPaise: 50000,
+      currency: "INR",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      customer: { user: { email: "customer@example.com", fullName: "Test Customer" } },
+      items: [],
+      payments: [],
+      shipments: [{ deliveryMode: DeliveryMode.LOCAL_DELIVERY_PARTNER }],
+      deliveryDetail: { deliveryMode: DeliveryMode.LOCAL_DELIVERY_PARTNER },
+    });
+    expect(deliveryPartnerOrder.requiresHandoverPin).toBe(true);
+    expect((deliveryPartnerOrder as Record<string, unknown>).handoverPin).toBeUndefined();
+
+    // 8. Custom PIN stored in shippingChargeSnapshot takes precedence
+    const customOrder = {
+      id: "bfa1f407-b41d-4678-942a-a915fe2bd33c",
+      orderNumber: "ORD-2026-CUSTOM",
+      deliveryDetail: {
+        shippingChargeSnapshot: { handoverPin: "8888" },
+      },
+    };
+    expect(service.resolveOrderHandoverPin(customOrder)).toBe("8888");
   });
 });
 
