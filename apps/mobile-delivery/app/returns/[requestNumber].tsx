@@ -13,7 +13,11 @@ import {
   type ReturnDetail,
   type ReverseShipmentStatus,
 } from "../../src/features/delivery/returns-api";
-import { pickDeliveryProofImage, uploadDeliveryProofImage } from "../../src/features/delivery/proof-upload";
+import {
+  pickDeliveryProofImage,
+  uploadDeliveryProofImage,
+  type DeliveryProofSource,
+} from "../../src/features/delivery/proof-upload";
 import { useMobileDeliveryAuth } from "../../src/auth/mobile-delivery-auth-context";
 import { useServerSync } from "../../src/lib/use-server-sync";
 
@@ -114,10 +118,10 @@ export default function DeliveryReturnDetailScreen() {
     onError: (error) => setNotice({ message: error instanceof Error ? error.message : "Could not record seller receipt.", tone: "danger" }),
   });
 
-  async function uploadPickupProof() {
+  async function uploadPickupProof(source: DeliveryProofSource = "camera") {
     setPickupProofUploadStatus("");
     try {
-      const asset = await pickDeliveryProofImage();
+      const asset = await pickDeliveryProofImage(source);
       if (!asset) return;
       setPickupProofUploadStatus("Uploading proof...");
       const uploaded = await uploadDeliveryProofImage(auth.authHeaders, asset.uri, asset.fileName, "RETURN_PICKUP_PROOF");
@@ -129,10 +133,10 @@ export default function DeliveryReturnDetailScreen() {
     }
   }
 
-  async function uploadReceiptProof(shipmentId: string) {
+  async function uploadReceiptProof(shipmentId: string, source: DeliveryProofSource = "camera") {
     setReceiptProofUploadStatus((current) => ({ ...current, [shipmentId]: "" }));
     try {
-      const asset = await pickDeliveryProofImage();
+      const asset = await pickDeliveryProofImage(source);
       if (!asset) return;
       setReceiptProofUploadStatus((current) => ({ ...current, [shipmentId]: "Uploading proof..." }));
       const uploaded = await uploadDeliveryProofImage(auth.authHeaders, asset.uri, asset.fileName, "RETURN_RECEIPT_PROOF");
@@ -163,7 +167,22 @@ export default function DeliveryReturnDetailScreen() {
           <RouteActions detail={detail} />
           <Card>
             <Text style={sectionTitle}>Pickup actions</Text>
-            <Button title={pickupProofReference ? "Replace pickup proof" : "Upload pickup proof"} tone="secondary" onPress={() => void uploadPickupProof()} />
+            <View style={{ gap: 8 }}>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <Button
+                  title={pickupProofReference ? "Retake photo (Camera)" : "Take pickup photo (Camera)"}
+                  tone="primary"
+                  style={{ flex: 1 }}
+                  onPress={() => void uploadPickupProof("camera")}
+                />
+                <Button
+                  title="Gallery"
+                  tone="secondary"
+                  style={{ minWidth: 100 }}
+                  onPress={() => void uploadPickupProof("gallery")}
+                />
+              </View>
+            </View>
             {pickupProofReference ? <Text style={successText}>{pickupProofReference}</Text> : null}
             {pickupProofUploadStatus ? <Text style={mutedText}>{pickupProofUploadStatus}</Text> : null}
             {!allAccepted ? (
@@ -263,7 +282,22 @@ export default function DeliveryReturnDetailScreen() {
                   placeholder="Optional seller handover note"
                   multiline
                 />
-                <Button title={receiptProofByShipment[shipment.id] ? "Replace receipt proof" : "Upload receipt proof"} tone="secondary" onPress={() => void uploadReceiptProof(shipment.id)} />
+                <View style={{ gap: 8 }}>
+                  <View style={{ flexDirection: "row", gap: 10 }}>
+                    <Button
+                      title={receiptProofByShipment[shipment.id] ? "Retake photo" : "Take receipt photo (Camera)"}
+                      tone="primary"
+                      style={{ flex: 1 }}
+                      onPress={() => void uploadReceiptProof(shipment.id, "camera")}
+                    />
+                    <Button
+                      title="Gallery"
+                      tone="secondary"
+                      style={{ minWidth: 100 }}
+                      onPress={() => void uploadReceiptProof(shipment.id, "gallery")}
+                    />
+                  </View>
+                </View>
                 {receiptProofByShipment[shipment.id] ? <Text style={successText}>{receiptProofByShipment[shipment.id]}</Text> : null}
                 {receiptProofUploadStatus[shipment.id] ? <Text style={mutedText}>{receiptProofUploadStatus[shipment.id]}</Text> : null}
                 {canReceive && (!receiver || !receiptProof) ? <Text style={dangerText}>Receiver name and receipt proof reference are required.</Text> : null}

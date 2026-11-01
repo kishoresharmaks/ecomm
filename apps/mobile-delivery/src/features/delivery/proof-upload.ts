@@ -1,4 +1,5 @@
 import * as ImagePicker from "expo-image-picker";
+import { Alert } from "react-native";
 import { apiBaseUrl, MobileApiError, type MobileAuthHeaders } from "../../lib/api";
 
 export type ProofUploadResult = {
@@ -11,6 +12,8 @@ export type DeliveryProofUploadPurpose =
   | "RETURN_PICKUP_PROOF"
   | "RETURN_RECEIPT_PROOF"
   | "RETURN_QUALITY_IMAGE";
+
+export type DeliveryProofSource = "camera" | "gallery" | "prompt";
 
 type ProofUploadRequest =
   | {
@@ -26,18 +29,86 @@ type ProofUploadRequest =
       uploadPath: string;
     };
 
-export async function pickDeliveryProofImage() {
+/**
+ * Capture a delivery or return proof photo directly using the device camera.
+ */
+export async function captureDeliveryProofCamera(): Promise<ImagePicker.ImagePickerAsset | null> {
+  const permission = await ImagePicker.requestCameraPermissionsAsync();
+  if (!permission.granted) {
+    throw new Error(
+      "Camera permission is required to capture delivery proof photos. Please allow camera access in device settings.",
+    );
+  }
+
+  const result = await ImagePicker.launchCameraAsync({
+    cameraType: ImagePicker.CameraType.back,
+    quality: 0.8,
+    allowsEditing: false,
+  });
+  if (result.canceled) return null;
+  return result.assets[0] ?? null;
+}
+
+/**
+ * Pick an existing delivery or return proof image from the photo library/gallery.
+ */
+export async function pickDeliveryProofGallery(): Promise<ImagePicker.ImagePickerAsset | null> {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) {
-    throw new Error("Photo library permission is required to upload proof.");
+    throw new Error("Photo library permission is required to choose proof from gallery.");
   }
 
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ["images"],
     quality: 0.8,
+    allowsEditing: false,
   });
   if (result.canceled) return null;
   return result.assets[0] ?? null;
+}
+
+/**
+ * Pick delivery proof via camera, gallery, or an interactive native choice prompt.
+ */
+export async function pickDeliveryProofImage(
+  source: DeliveryProofSource = "prompt",
+): Promise<ImagePicker.ImagePickerAsset | null> {
+  if (source === "camera") {
+    return captureDeliveryProofCamera();
+  }
+  if (source === "gallery") {
+    return pickDeliveryProofGallery();
+  }
+
+  return new Promise((resolve, reject) => {
+    Alert.alert(
+      "Upload Delivery Proof",
+      "Take a live photo of the package with the camera or choose an existing photo from the gallery.",
+      [
+        {
+          text: "Take Photo (Camera)",
+          onPress: () => {
+            captureDeliveryProofCamera().then(resolve).catch(reject);
+          },
+        },
+        {
+          text: "Choose from Gallery",
+          onPress: () => {
+            pickDeliveryProofGallery().then(resolve).catch(reject);
+          },
+        },
+        {
+          text: "Cancel",
+          style: "cancel",
+          onPress: () => resolve(null),
+        },
+      ],
+      {
+        cancelable: true,
+        onDismiss: () => resolve(null),
+      },
+    );
+  });
 }
 
 export async function uploadDeliveryProofImage(

@@ -32,7 +32,7 @@ import {
   type DeliveryPickupAddress,
   type DeliveryStatus,
 } from "../../src/features/delivery/delivery-api";
-import { pickDeliveryProofImage, uploadDeliveryProofImage } from "../../src/features/delivery/proof-upload";
+import { pickDeliveryProofImage, uploadDeliveryProofImage, type DeliveryProofSource } from "../../src/features/delivery/proof-upload";
 import {
   defaultDeliveryEstimate,
   deliveryEstimateError,
@@ -231,10 +231,10 @@ export default function DeliveryOrderDetailScreen() {
     onError: (error) => setNotice({ message: error instanceof Error ? error.message : "Attempt recording failed.", tone: "danger" }),
   });
 
-  async function uploadProof() {
+  async function uploadProof(source: DeliveryProofSource = "camera") {
     setProofUploadStatus("");
     try {
-      const asset = await pickDeliveryProofImage();
+      const asset = await pickDeliveryProofImage(source);
       if (!asset) return;
       setProofUploadStatus("Uploading proof...");
       const uploaded = await uploadDeliveryProofImage(auth.authHeaders, asset.uri, asset.fileName);
@@ -287,7 +287,22 @@ export default function DeliveryOrderDetailScreen() {
             {estimateError ? <Text style={dangerText}>{estimateError}</Text> : null}
             <Field label="Delivery note" value={deliveryNote} onChangeText={setDeliveryNote} placeholder="Pickup, route, or handover note" multiline />
             <Field label="Receiver name" value={receiverName} onChangeText={setReceiverName} placeholder="Required before delivered" />
-            <Button title={proofReference ? "Replace proof file" : "Upload proof file"} tone="secondary" onPress={() => void uploadProof()} />
+            <View style={{ gap: 8 }}>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <Button
+                  title={proofReference ? "Retake photo (Camera)" : "Take delivery photo (Camera)"}
+                  tone="primary"
+                  style={{ flex: 1 }}
+                  onPress={() => void uploadProof("camera")}
+                />
+                <Button
+                  title="Gallery"
+                  tone="secondary"
+                  style={{ minWidth: 100 }}
+                  onPress={() => void uploadProof("gallery")}
+                />
+              </View>
+            </View>
             {proofReference ? <Text style={successText}>{proofReference}</Text> : null}
             {proofUploadStatus ? <Text style={mutedText}>{proofUploadStatus}</Text> : null}
             <Field label="Proof note" value={proofNote} onChangeText={setProofNote} placeholder="Handover note" multiline />
