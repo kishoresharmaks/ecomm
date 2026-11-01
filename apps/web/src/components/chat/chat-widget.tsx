@@ -268,15 +268,15 @@ function ChatWidgetInner() {
                 Connect with our customer care team to get real-time order tracking, delivery assistance, and resolution support.
               </p>
               <Link
-                href={`/login?redirect=${encodeURIComponent(pathname)}`}
+                href={`/sign-in?redirect_url=${encodeURIComponent(pathname)}`}
                 className="mt-6 flex h-11 w-full items-center justify-center rounded-xl bg-[#ED3500] px-4 text-sm font-bold text-white shadow-md hover:bg-[#C92A00] transition"
               >
                 Sign In to Chat
               </Link>
               <p className="mt-3 text-[11px] font-semibold text-[#98A2B3]">
                 Don&apos;t have an account?{" "}
-                <Link href="/register" className="text-[#ED3500] font-bold underline">
-                  Register
+                <Link href="/sign-up" className="text-[#ED3500] font-bold underline">
+                  Sign Up
                 </Link>
               </p>
             </div>

@@ -81,6 +81,7 @@ export const publicRobotsAllow = [
   "/stores",
   "/products",
   "/categories",
+  "/services",
   "/deals",
   "/about",
   "/contact",
@@ -93,7 +94,9 @@ export const publicRobotsAllow = [
   "/seller-policy",
   "/shipping-policy",
   "/terms-and-conditions",
-  "/account-deletion"
+  "/account-deletion",
+  "/llms.txt",
+  "/llms-full.txt"
 ] as const;
 
 export const privateRobotsDisallow = [
@@ -107,8 +110,12 @@ export const privateRobotsDisallow = [
   "/api",
   "/sign-in",
   "/sign-up",
+  "/login",
+  "/register",
   "/track-order",
   "/checkout/success",
+  "/support",
+  "/security",
   "/seller/products",
   "/seller/orders",
   "/seller/profile",
@@ -130,10 +137,28 @@ export const privateRobotsDisallow = [
   "/b2b/sign-up"
 ] as const;
 
+export const aiSearchBotUserAgents = [
+  "OAI-SearchBot",
+  "Claude-SearchBot",
+  "PerplexityBot"
+] as const;
+
+export const aiTrainingBotUserAgents = [
+  "GPTBot",
+  "ClaudeBot",
+  "CCBot",
+  "Google-Extended",
+  "Applebot-Extended",
+  "cohere-ai"
+] as const;
+
+export const staticSitemapDefaultDate = new Date("2026-01-01T00:00:00.000Z");
+
 export const staticPublicSitemapEntries = [
   { path: "/", changeFrequency: "daily", priority: 1.0, source: "homepage" },
   { path: "/stores", changeFrequency: "daily", priority: 0.9, source: "stores" },
   { path: "/categories", changeFrequency: "daily", priority: 0.9, source: "categories" },
+  { path: "/services", changeFrequency: "daily", priority: 0.85, source: "services" },
   { path: "/deals", changeFrequency: "daily", priority: 0.85, source: "deals" },
   { path: "/seller", changeFrequency: "weekly", priority: 0.75, source: "seller_landing" },
   { path: "/seller/register", changeFrequency: "weekly", priority: 0.7, source: "seller_register" },
@@ -532,11 +557,12 @@ async function safePublicFetch<T>(path: string) {
 }
 
 async function fallbackSitemapEntries(): Promise<SitemapEntry[]> {
-  const [categories, products, stores, pages] = await Promise.all([
+  const [categories, products, stores, pages, services] = await Promise.all([
     safeData(() => listCategories()),
     safeData(() => listProducts({ limit: 1000 })),
     safeData(() => listStores({ limit: 1000 })),
-    safePublicFetch<CmsPage[]>("/api/cms/pages")
+    safePublicFetch<CmsPage[]>("/api/cms/pages"),
+    safePublicFetch<{ items: Array<{ slug: string }> }>("/api/services?limit=1000")
   ]);
 
   return [
@@ -544,6 +570,7 @@ async function fallbackSitemapEntries(): Promise<SitemapEntry[]> {
     ...(categories ?? []).map((category: CategorySummary) => ({ path: `/categories/${category.slug}`, changeFrequency: "daily" as const, priority: 0.85, source: "category" })),
     ...(products?.items ?? []).map((product: ProductSummary) => ({ path: `/products/${product.slug}`, changeFrequency: "daily" as const, priority: 0.8, source: "product" })),
     ...(stores ?? []).map((store: StoreProfile) => ({ path: `/stores/${store.slug}`, changeFrequency: "daily" as const, priority: 0.8, source: "store" })),
+    ...(services?.items ?? []).map((service: { slug: string }) => ({ path: `/services/${service.slug}`, changeFrequency: "daily" as const, priority: 0.8, source: "service" })),
     ...(pages ?? []).map((page: CmsPage) => ({ path: `/${page.slug}`, changeFrequency: "monthly" as const, priority: 0.5, source: "cms_page" }))
   ];
 }

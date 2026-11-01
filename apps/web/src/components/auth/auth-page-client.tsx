@@ -119,7 +119,8 @@ export function AuthPageClient({
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const redirectUrl = safeRedirectPath(searchParams.get("redirect_url")) ?? defaultRedirectUrl;
+  const rawRedirect = searchParams.get("redirect_url") ?? searchParams.get("redirect");
+  const redirectUrl = safeRedirectPath(rawRedirect) ?? defaultRedirectUrl;
   const resolvedAudience = resolveAuthAudience(audience, redirectUrl);
   const presentation = authPresentations[resolvedAudience];
   const routeIsSeller = pathname.startsWith("/seller");

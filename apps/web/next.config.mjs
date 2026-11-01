@@ -66,6 +66,30 @@ const nextConfig = {
     "@indihub/ui",
     "@indihub/validators",
   ],
+  async redirects() {
+    return [
+      {
+        source: "/login",
+        destination: "/sign-in",
+        permanent: false,
+      },
+      {
+        source: "/register",
+        destination: "/sign-up",
+        permanent: false,
+      },
+      {
+        source: "/signin",
+        destination: "/sign-in",
+        permanent: false,
+      },
+      {
+        source: "/signup",
+        destination: "/sign-up",
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {
