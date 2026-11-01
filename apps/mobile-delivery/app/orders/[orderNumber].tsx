@@ -83,6 +83,7 @@ export default function DeliveryOrderDetailScreen() {
   const [proofReference, setProofReference] = useState("");
   const [proofUploadStatus, setProofUploadStatus] = useState("");
   const [proofNote, setProofNote] = useState("");
+  const [customerPin, setCustomerPin] = useState("");
   const [codAmount, setCodAmount] = useState("");
   const [codNote, setCodNote] = useState("");
   const [attemptReason, setAttemptReason] = useState<DeliveryAttemptReason>("CUSTOMER_NOT_REACHABLE");
@@ -100,6 +101,11 @@ export default function DeliveryOrderDetailScreen() {
   const expectedCodPaise = codPayment?.amountPaise ?? null;
   const codMatches = expectedCodPaise !== null && codAmountPaise === expectedCodPaise;
   const assignmentAccepted = order?.deliveryDetail?.assignmentStatus === "ACCEPTED";
+  const isLocalDelivery = Boolean(
+    order?.requiresHandoverPin ??
+    (order?.deliveryDetail?.deliveryMode === "LOCAL_DELIVERY_PARTNER" ||
+      order?.shipments?.some((shipment) => shipment.deliveryMode === "LOCAL_DELIVERY_PARTNER"))
+  );
   const currentDeliveryStatus = deliveryStatusValue(order?.deliveryDetail?.status ?? order?.deliveryStatus);
   const progressStatuses = nextDeliveryStatusOptions(currentDeliveryStatus);
   const progressLocked = currentDeliveryStatus === "DELIVERED" || currentDeliveryStatus === "CANCELLED";
@@ -186,6 +192,7 @@ export default function DeliveryOrderDetailScreen() {
         proofNote: status === "DELIVERED" ? proofNote.trim() || undefined : undefined,
         currentLatitude,
         currentLongitude,
+        handoverPin: status === "DELIVERED" && isLocalDelivery ? customerPin.trim() : undefined,
       });
     },
     onSuccess: async (_, status) => {
@@ -306,6 +313,24 @@ export default function DeliveryOrderDetailScreen() {
             {proofReference ? <Text style={successText}>{proofReference}</Text> : null}
             {proofUploadStatus ? <Text style={mutedText}>{proofUploadStatus}</Text> : null}
             <Field label="Proof note" value={proofNote} onChangeText={setProofNote} placeholder="Handover note" multiline />
+            {selectedDeliveryStatus === "DELIVERED" && isLocalDelivery ? (
+              <View style={{ gap: 6, marginVertical: 4 }}>
+                <Field
+                  label="Customer 4-Digit Handover PIN"
+                  value={customerPin}
+                  onChangeText={(val) => setCustomerPin(val.replace(/\D/g, "").slice(0, 4))}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  placeholder="e.g. 7492"
+                />
+                <Text style={mutedText}>
+                  Ask the customer for the 4-digit delivery PIN displayed on their order screen.
+                </Text>
+                {customerPin.trim().length !== 4 ? (
+                  <Text style={dangerText}>A valid 4-digit customer handover PIN is required.</Text>
+                ) : null}
+              </View>
+            ) : null}
             {progressLocked ? (
               <StatusChip label={humanize(currentDeliveryStatus)} tone={currentDeliveryStatus === "DELIVERED" ? "success" : "danger"} />
             ) : (
@@ -324,13 +349,19 @@ export default function DeliveryOrderDetailScreen() {
                 progressMutation.isPending ||
                 Boolean(estimateError) ||
                 (selectedDeliveryStatus === currentDeliveryStatus && !deliveryEstimateChanged && !deliveryNoteChanged) ||
-                (selectedDeliveryStatus === "DELIVERED" && (!receiverName.trim() || !proofReference.trim()))
+                (selectedDeliveryStatus === "DELIVERED" &&
+                  (!receiverName.trim() ||
+                    !proofReference.trim() ||
+                    (isLocalDelivery && customerPin.trim().length !== 4)))
               }
               loading={progressMutation.isPending}
               onPress={() => progressMutation.mutate(selectedDeliveryStatus)}
             />
             {!assignmentAccepted ? <Text style={dangerText}>Accept this assignment before progress updates.</Text> : null}
             {selectedDeliveryStatus === "DELIVERED" && (!receiverName.trim() || !proofReference.trim()) ? <Text style={dangerText}>Receiver name and proof file are required before marking delivered.</Text> : null}
+            {selectedDeliveryStatus === "DELIVERED" && isLocalDelivery && customerPin.trim().length !== 4 ? (
+              <Text style={dangerText}>Customer 4-digit delivery PIN is required before marking delivered.</Text>
+            ) : null}
             {!progressLocked ? <Text style={mutedText}>Status can move only to the next workflow step or Cancelled.</Text> : null}
             {progressLocked ? <Text style={mutedText}>This delivery is {humanize(currentDeliveryStatus).toLowerCase()} and progress updates are locked.</Text> : null}
           </Card>

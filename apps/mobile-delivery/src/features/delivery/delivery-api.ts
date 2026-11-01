@@ -49,6 +49,7 @@ export type DeliveryOrder = {
   buyerCurrency?: string | null;
   distanceKm?: number | null;
   distanceAccuracy?: "ROAD_ROUTE" | "STRAIGHT_LINE" | "UNAVAILABLE" | string | null;
+  requiresHandoverPin?: boolean;
   createdAt?: string;
   customer?: { email?: string | null; phone?: string | null; fullName?: string | null };
   shippingAddressSnapshot?: AddressSnapshot | null;
@@ -57,6 +58,7 @@ export type DeliveryOrder = {
   payments?: Array<{ id: string; provider: string; method?: string | null; amountPaise: number; currency: string; status: string }>;
   deliveryDetail?: {
     id: string;
+    deliveryMode?: string | null;
     assignmentStatus?: "UNASSIGNED" | "ASSIGNED" | "ACCEPTED" | "REJECTED" | "CANCELLED" | null;
     status: DeliveryStatus;
     trackingReference?: string | null;
@@ -237,6 +239,7 @@ export type DeliveryUpdatePayload = {
   codCollectionNote?: string | undefined;
   currentLatitude?: number | undefined;
   currentLongitude?: number | undefined;
+  handoverPin?: string | undefined;
 };
 
 export function getDeliveryAccess(auth: MobileAuthHeaders) {

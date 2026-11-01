@@ -995,6 +995,7 @@ export type OrderSummary = {
   }>;
   deliveryDetail?: {
     deliveryMode: string;
+    handoverPin?: string | null;
     partnerName?: string | null;
     partnerPhone?: string | null;
     assignmentStatus?: string | null;

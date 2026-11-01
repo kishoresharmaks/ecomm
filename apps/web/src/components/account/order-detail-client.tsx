@@ -865,6 +865,21 @@ export function OrderDetailClient({ orderNumber }: { orderNumber: string }) {
                     label="Current step"
                     value={trackingStatusLabel(deliveryStatus ?? order.deliveryStatus)}
                   />
+                  {order.deliveryDetail?.deliveryMode === "LOCAL_DELIVERY_PARTNER" &&
+                  order.deliveryDetail?.handoverPin &&
+                  order.deliveryStatus !== "DELIVERED" ? (
+                    <div className="mt-2 rounded-xl border border-orange-200 bg-orange-50/80 p-3 text-center">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#C92A00]">
+                        Doorstep Delivery PIN
+                      </div>
+                      <div className="my-1 text-2xl font-black tracking-widest text-[#ED3500]">
+                        {order.deliveryDetail.handoverPin}
+                      </div>
+                      <p className="text-xs font-medium text-[#475467]">
+                        Share this 4-digit code with your delivery partner upon package arrival.
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               </PagePanel>
 

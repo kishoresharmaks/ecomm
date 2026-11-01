@@ -100,4 +100,10 @@ export class UpdateDeliveryDto {
   @Type(() => Number)
   @IsNumber()
   currentLongitude?: number;
+
+  @ApiPropertyOptional({ example: "7492" })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}$/, { message: "Handover PIN must be a 4-digit numeric code." })
+  handoverPin?: string;
 }

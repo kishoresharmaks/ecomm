@@ -8,7 +8,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import {
   ApprovalStatus,
   B2BInventoryReservationStatus,
@@ -1472,7 +1472,7 @@ export class OrdersService {
       shipments: order.shipments.map((shipment) =>
         this.customerSafeShipmentReadback(shipment, { publicLookup: true }),
       ),
-      deliveryDetail: this.customerSafeDeliveryDetail(order.deliveryDetail, { publicLookup: true }),
+      deliveryDetail: this.customerSafeDeliveryDetail(order, { publicLookup: true }),
       customerDeliveryTimeline: this.customerDeliveryTimeline(order),
       statusEvents: order.statusEvents.map((event) => ({
         id: event.id,
@@ -4212,10 +4212,6 @@ export class OrdersService {
     const sellerShipment = sellerShipmentForPermission;
     const nextStatus = dto.status ?? previousDelivery?.status ?? DeliveryStatus.PENDING;
 
-    if (options.deliveryPartnerOnly && nextStatus === DeliveryStatus.DELIVERED) {
-      this.assertDeliveryWithinGeofence(order, dto);
-    }
-
     const nextMode = options.deliveryPartnerOnly
       ? (previousDelivery?.deliveryMode ?? DeliveryMode.LOCAL_DELIVERY_PARTNER)
       : options.sellerOnly
@@ -4227,6 +4223,12 @@ export class OrdersService {
           previousDelivery?.deliveryMode ??
           sellerShipment?.deliveryMode ??
           DeliveryMode.LOCAL_DELIVERY_PARTNER);
+
+    if (options.deliveryPartnerOnly && nextStatus === DeliveryStatus.DELIVERED) {
+      this.assertDeliveryWithinGeofence(order, dto);
+      this.assertHandoverPin(order, dto, nextMode);
+    }
+
     const isSellerStorePickupUpdate =
       options.sellerOnly && nextMode === DeliveryMode.STORE_PICKUP;
     if (!options.sellerOnly && nextMode === DeliveryMode.STORE_PICKUP) {
@@ -4346,6 +4348,10 @@ export class OrdersService {
       options.deliveryPartnerOnly && nextStatus === DeliveryStatus.DELIVERED
         ? this.geofenceProofNote(order, dto)
         : null;
+    const pinProofNote =
+      options.deliveryPartnerOnly && nextStatus === DeliveryStatus.DELIVERED && dto.handoverPin
+        ? `[PIN Verified: ${dto.handoverPin.trim()}]`
+        : null;
 
     const result = await this.prisma.client.$transaction(async (tx) => {
       if (nextDeliveryPartnerUserId) {
@@ -4409,10 +4415,10 @@ export class OrdersService {
                 : {}),
               ...(dto.deliveryNote !== undefined ? { deliveryNote: dto.deliveryNote ?? null } : {}),
               ...(dto.receiverName !== undefined ? { receiverName: dto.receiverName ?? null } : {}),
-              ...(dto.proofNote !== undefined || geofenceNote !== null
+              ...(dto.proofNote !== undefined || geofenceNote !== null || pinProofNote !== null
                 ? {
                     proofNote:
-                      [dto.proofNote?.trim(), geofenceNote].filter(Boolean).join(" ") || null,
+                      [dto.proofNote?.trim(), pinProofNote, geofenceNote].filter(Boolean).join(" ") || null,
                   }
                 : {}),
               ...(dto.proofReference !== undefined
@@ -4450,7 +4456,7 @@ export class OrdersService {
               deliveryNote: dto.deliveryNote ?? null,
               receiverName: dto.receiverName ?? null,
               proofNote:
-                [dto.proofNote?.trim(), geofenceNote].filter(Boolean).join(" ") || null,
+                [dto.proofNote?.trim(), pinProofNote, geofenceNote].filter(Boolean).join(" ") || null,
               proofReference: dto.proofReference ?? null,
               status: nextOrderDeliveryStatus,
             },
@@ -5212,7 +5218,7 @@ export class OrdersService {
           amountPaise: item.amountPaise,
         })),
       })),
-      deliveryDetail: this.customerSafeDeliveryDetail(order.deliveryDetail, {
+      deliveryDetail: this.customerSafeDeliveryDetail(order, {
         publicLookup: false,
       }),
       sellerCashReceivables: order.sellerCashReceivables.map((receivable) =>
@@ -5357,15 +5363,24 @@ export class OrdersService {
   }
 
   private customerSafeDeliveryDetail(
-    delivery: OrderWithRelations["deliveryDetail"],
+    order: {
+      id: string;
+      orderNumber: string;
+      deliveryDetail?: OrderWithRelations["deliveryDetail"] | null;
+    },
     options: { publicLookup: boolean },
   ) {
+    const delivery = order.deliveryDetail;
     if (!delivery) {
       return null;
     }
 
     return {
       deliveryMode: delivery.deliveryMode,
+      handoverPin:
+        !options.publicLookup && delivery.deliveryMode === DeliveryMode.LOCAL_DELIVERY_PARTNER
+          ? this.resolveOrderHandoverPin(order)
+          : null,
       partnerName: options.publicLookup
         ? null
         : (delivery.partnerName ?? delivery.deliveryPartner?.fullName ?? null),
@@ -5848,6 +5863,57 @@ export class OrdersService {
     }
 
     return `[GPS Recorded: (${dto.currentLatitude.toFixed(6)}, ${dto.currentLongitude.toFixed(6)})]`;
+  }
+
+  public resolveOrderHandoverPin(order: {
+    id: string;
+    orderNumber: string;
+    deliveryDetail?: { shippingChargeSnapshot?: unknown } | null;
+  }): string {
+    const snapshot = order.deliveryDetail?.shippingChargeSnapshot;
+    if (snapshot && typeof snapshot === "object" && "handoverPin" in snapshot) {
+      const customPin = (snapshot as { handoverPin?: unknown }).handoverPin;
+      if (typeof customPin === "string" && /^\d{4}$/.test(customPin.trim())) {
+        return customPin.trim();
+      }
+    }
+
+    const secret =
+      process.env.HANDOVER_PIN_SECRET ||
+      process.env.JWT_SECRET ||
+      "1handindia-delivery-handover-pin";
+    const hmac = createHmac("sha256", secret)
+      .update(`${order.id}:${order.orderNumber}`)
+      .digest("hex");
+    const numericVal = Number.parseInt(hmac.substring(0, 8), 16);
+    return (1000 + (numericVal % 9000)).toString();
+  }
+
+  private assertHandoverPin(
+    order: {
+      id: string;
+      orderNumber: string;
+      deliveryDetail?: { shippingChargeSnapshot?: unknown } | null;
+    },
+    dto: UpdateDeliveryDto,
+    deliveryMode: DeliveryMode,
+  ) {
+    if (deliveryMode !== DeliveryMode.LOCAL_DELIVERY_PARTNER) {
+      return;
+    }
+
+    if (!dto.handoverPin || !/^\d{4}$/.test(dto.handoverPin.trim())) {
+      throw new BadRequestException(
+        "Customer 4-digit handover PIN is required before marking order as delivered.",
+      );
+    }
+
+    const expectedPin = this.resolveOrderHandoverPin(order);
+    if (dto.handoverPin.trim() !== expectedPin) {
+      throw new BadRequestException(
+        "Invalid customer handover PIN. Ask the customer to check the 4-digit delivery PIN on their order screen.",
+      );
+    }
   }
 
   private haversineDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -10042,6 +10108,9 @@ export class OrdersService {
       orderStatus: order.orderStatus,
       paymentStatus: order.paymentStatus,
       deliveryStatus: order.deliveryStatus,
+      requiresHandoverPin:
+        (order.deliveryDetail?.deliveryMode ?? order.shipments[0]?.deliveryMode) ===
+        DeliveryMode.LOCAL_DELIVERY_PARTNER,
       totalPaise: order.totalPaise,
       currency: order.currency,
       buyerTotalMinor: order.buyerTotalMinor,

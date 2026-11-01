@@ -1184,6 +1184,71 @@ describe("OrdersService", () => {
       assertGeofence({ shippingAddressSnapshot: { line1: "Test street" } }, {}),
     ).not.toThrow();
   });
+
+  it("enforces 4-digit customer handover PIN for LOCAL_DELIVERY_PARTNER deliveries", () => {
+    const service = new OrdersService(
+      {} as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+    );
+
+    const order = {
+      id: "bfa1f407-b41d-4678-942a-a915fe2bd33c",
+      orderNumber: "ORD-2026-TEST",
+      deliveryDetail: {
+        shippingChargeSnapshot: null,
+      },
+    };
+
+    const expectedPin = service.resolveOrderHandoverPin(order);
+    expect(expectedPin).toMatch(/^\d{4}$/);
+
+    const assertPin = (
+      service as unknown as {
+        assertHandoverPin: (
+          order: unknown,
+          dto: { handoverPin?: string },
+          deliveryMode: DeliveryMode,
+        ) => void;
+      }
+    ).assertHandoverPin.bind(service);
+
+    // 1. Non-local modes bypass PIN check
+    expect(() =>
+      assertPin(order, {}, DeliveryMode.THIRD_PARTY_COURIER),
+    ).not.toThrow();
+
+    // 2. Local Delivery Partner with missing PIN throws
+    expect(() =>
+      assertPin(order, {}, DeliveryMode.LOCAL_DELIVERY_PARTNER),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      assertPin(order, {}, DeliveryMode.LOCAL_DELIVERY_PARTNER),
+    ).toThrow("Customer 4-digit handover PIN is required before marking order as delivered.");
+
+    // 3. Local Delivery Partner with wrong PIN throws
+    expect(() =>
+      assertPin(order, { handoverPin: "0000" === expectedPin ? "9999" : "0000" }, DeliveryMode.LOCAL_DELIVERY_PARTNER),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      assertPin(order, { handoverPin: "0000" === expectedPin ? "9999" : "0000" }, DeliveryMode.LOCAL_DELIVERY_PARTNER),
+    ).toThrow(/Invalid customer handover PIN/);
+
+    // 4. Local Delivery Partner with correct PIN passes cleanly
+    expect(() =>
+      assertPin(order, { handoverPin: expectedPin }, DeliveryMode.LOCAL_DELIVERY_PARTNER),
+    ).not.toThrow();
+  });
 });
 
 function createOrdersPrismaMock(partners: unknown[], options: { sellerId?: string } = {}) {
