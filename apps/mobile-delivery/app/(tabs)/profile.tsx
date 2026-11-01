@@ -1,15 +1,128 @@
-import { useState } from "react";
-import { Linking, Text, View } from "react-native";
-import * as Location from "expo-location";
+import {
+  AlertCircleIcon,
+  ArrowRight01Icon,
+  Call02Icon,
+  CheckmarkCircle02Icon,
+  DeliveryTruck01Icon,
+  InformationCircleIcon,
+  Location01Icon,
+  MapsLocation01Icon,
+  Settings02Icon,
+  UserCircle02Icon,
+  Wallet01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Field, Header, Metric, QueryState, Screen, StatusChip, formatPaise } from "../../src/components/screen";
-import { getDeliveryProfile, updateDeliveryProfile } from "../../src/features/delivery/delivery-api";
+import * as Location from "expo-location";
+import React, { useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  type TextInputProps,
+  View,
+} from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMobileDeliveryAuth } from "../../src/auth/mobile-delivery-auth-context";
+import { QueryState, formatPaise } from "../../src/components/screen";
+import { getDeliveryProfile, updateDeliveryProfile } from "../../src/features/delivery/delivery-api";
 import { useServerSync } from "../../src/lib/use-server-sync";
+
+const colors = {
+  primary: "#ED3500",
+  primaryDark: "#C92A00",
+  primaryLight: "#FF6B42",
+  primaryMuted: "#FFF4EF",
+  navy: "#101828",
+  navyLight: "#1D2939",
+  ink: "#111827",
+  body: "#475467",
+  muted: "#667085",
+  mutedLight: "#98A2B3",
+  border: "#E4E7EC",
+  borderActive: "#ED3500",
+  surface: "#FFFFFF",
+  softSurface: "#F8FAFC",
+  bg: "#FFFCFB",
+  success: "#0F8A5F",
+  successLight: "#F0FDF4",
+  danger: "#D64545",
+  dangerLight: "#FEF2F2",
+  warning: "#D97706",
+  warningLight: "#FFFBEB",
+  blue: "#2563EB",
+  blueLight: "#EFF6FF",
+};
+
+interface ProfileInputFieldProps extends TextInputProps {
+  label: string;
+  icon?: IconSvgElement | undefined;
+  error?: string | undefined;
+  hint?: string | undefined;
+}
+
+function ProfileInputField({ label, icon, error, hint, style, ...props }: ProfileInputFieldProps) {
+  const [isFocused, setIsFocused] = useState(false);
+  const inputRef = useRef<TextInput>(null);
+
+  return (
+    <View style={styles.inputGroup}>
+      <Text style={styles.inputLabel}>{label}</Text>
+      <Pressable
+        onPress={() => inputRef.current?.focus()}
+        style={[
+          styles.inputContainer,
+          isFocused ? styles.inputContainerFocused : null,
+          error ? styles.inputContainerError : null,
+        ]}
+      >
+        {icon ? (
+          <View style={styles.inputIconBox} pointerEvents="none">
+            <HugeiconsIcon
+              icon={icon}
+              size={18}
+              color={error ? colors.danger : isFocused ? colors.primary : colors.muted}
+              strokeWidth={2}
+            />
+          </View>
+        ) : null}
+        <TextInput
+          ref={inputRef}
+          onFocus={(e) => {
+            setIsFocused(true);
+            props.onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setIsFocused(false);
+            props.onBlur?.(e);
+          }}
+          placeholderTextColor={colors.mutedLight}
+          selectionColor={colors.primary}
+          style={[styles.inputField, style]}
+          {...props}
+        />
+      </Pressable>
+      {error ? (
+        <Text style={styles.errorText}>{error}</Text>
+      ) : hint ? (
+        <Text style={styles.hintText}>{hint}</Text>
+      ) : null}
+    </View>
+  );
+}
 
 export default function DeliveryProfileScreen() {
   const auth = useMobileDeliveryAuth();
   const queryClient = useQueryClient();
+  const insets = useSafeAreaInsets();
+
   const [phone, setPhone] = useState("");
   const [vehicleNumber, setVehicleNumber] = useState("");
   const [isAvailable, setIsAvailable] = useState(true);
@@ -24,18 +137,19 @@ export default function DeliveryProfileScreen() {
   }>({
     loading: false,
     tone: "info",
-    message: "Use GPS to set your delivery base location. This helps operations assign nearby orders accurately.",
+    message: "Stand at your normal dispatch or home location, then capture GPS. This positions you accurately for nearby order assignment.",
   });
+
   const profileQuery = useQuery({
     queryKey: ["delivery-profile", auth.authKey],
     queryFn: () => getDeliveryProfile(auth.authHeaders),
     enabled: auth.enabled,
   });
+
   const updateMutation = useMutation({
     mutationFn: () => {
       const location = deliveryProfileLocationPayload(baseLatitude, baseLongitude, serviceRadiusKm);
       return updateDeliveryProfile(auth.authHeaders, {
-        // null (not "") clears a stored value server-side; compactPayload keeps null.
         phone: phone.trim() || null,
         vehicleNumber: vehicleNumber.trim() || null,
         isAvailable,
@@ -51,15 +165,15 @@ export default function DeliveryProfileScreen() {
   useServerSync(
     profileQuery.data ?? null,
     (data) => {
-      const profile = data?.deliveryProfile;
-      if (!profile) return;
-      setPhone(profile.phone ?? data?.phone ?? "");
-      setVehicleNumber(profile.vehicleNumber ?? "");
-      setIsAvailable(profile.isAvailable ?? true);
-      setBaseLatitude(profile.baseLatitude != null ? String(profile.baseLatitude) : "");
-      setBaseLongitude(profile.baseLongitude != null ? String(profile.baseLongitude) : "");
-      setServiceRadiusKm(profile.serviceRadiusKm ? String(profile.serviceRadiusKm) : "");
-      setNotes(profile.notes ?? "");
+      const profileData = data?.deliveryProfile;
+      if (!profileData) return;
+      setPhone(profileData.phone ?? data?.phone ?? "");
+      setVehicleNumber(profileData.vehicleNumber ?? "");
+      setIsAvailable(profileData.isAvailable ?? true);
+      setBaseLatitude(profileData.baseLatitude != null ? String(profileData.baseLatitude) : "");
+      setBaseLongitude(profileData.baseLongitude != null ? String(profileData.baseLongitude) : "");
+      setServiceRadiusKm(profileData.serviceRadiusKm ? String(profileData.serviceRadiusKm) : "");
+      setNotes(profileData.notes ?? "");
     },
     Boolean(profileQuery.data),
   );
@@ -67,18 +181,12 @@ export default function DeliveryProfileScreen() {
   const profile = profileQuery.data;
   const hasBaseLocation = Boolean(baseLatitude && baseLongitude);
   const serviceRadiusError = serviceRadiusValidationError(serviceRadiusKm);
-  const locationStatusStyle =
-    locationState.tone === "success"
-      ? { backgroundColor: "#E9F7F1", borderColor: "#B7E4CF", color: "#0F5132" }
-      : locationState.tone === "danger"
-        ? { backgroundColor: "#FDECEC", borderColor: "#F5B5B5", color: "#9F2600" }
-        : { backgroundColor: "#EEF6FF", borderColor: "#BFDBFE", color: "#123A5A" };
 
   const useCurrentLocation = async () => {
     setLocationState({
       loading: true,
       tone: "info",
-      message: "Checking location permission...",
+      message: "Checking device location permissions...",
     });
 
     try {
@@ -87,7 +195,7 @@ export default function DeliveryProfileScreen() {
         setLocationState({
           loading: false,
           tone: "danger",
-          message: "Turn on device location services, then try again.",
+          message: "Turn on device location services in system settings, then try again.",
         });
         return;
       }
@@ -97,7 +205,7 @@ export default function DeliveryProfileScreen() {
         setLocationState({
           loading: false,
           tone: "danger",
-          message: "Location permission is needed to save your delivery base. Allow location access in Android settings and try again.",
+          message: "Location permission is required to save your dispatch base. Allow access in Android settings.",
         });
         return;
       }
@@ -109,16 +217,16 @@ export default function DeliveryProfileScreen() {
       if (!Number.isFinite(position.coords.latitude) || !Number.isFinite(position.coords.longitude)) {
         const lastKnown = await Location.getLastKnownPositionAsync({ maxAge: 5 * 60 * 1000 });
         if (
-          lastKnown &&
-          Number.isFinite(lastKnown.coords.latitude) &&
-          Number.isFinite(lastKnown.coords.longitude)
+          lastKnown
+          && Number.isFinite(lastKnown.coords.latitude)
+          && Number.isFinite(lastKnown.coords.longitude)
         ) {
           position = lastKnown;
         } else {
           setLocationState({
             loading: false,
             tone: "danger",
-            message: "Could not read GPS location. Please try again outdoors or near a window.",
+            message: "Could not read GPS location. Try moving near a window or stepping outdoors.",
           });
           return;
         }
@@ -131,115 +239,403 @@ export default function DeliveryProfileScreen() {
       setLocationState({
         loading: false,
         tone: "success",
-        message: `GPS location captured with about ${Math.round(position.coords.accuracy ?? 0)}m accuracy. Save profile to apply it.`,
+        message: `GPS location captured (~${Math.round(position.coords.accuracy ?? 0)}m accuracy). Tap "Save Profile Changes" below to apply.`,
       });
-    } catch (error) {
+    } catch (caught) {
       setLocationState({
         loading: false,
         tone: "danger",
-        message: error instanceof Error ? error.message : "Could not read GPS location. Please try again outdoors or near a window.",
+        message: caught instanceof Error ? caught.message : "Could not acquire GPS position. Please check phone permissions.",
       });
     }
   };
 
+  const bottomPadding = 100 + Math.max(0, insets.bottom);
+
   return (
-    <Screen refreshing={profileQuery.isRefetching} onRefresh={() => profileQuery.refetch()}>
-      <Header title="Profile" subtitle="Contact, vehicle, GPS base location, workload, and COD exposure." />
-      <QueryState loading={profileQuery.isLoading} error={profileQuery.error} onRetry={() => void profileQuery.refetch()} />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-        <Metric label="Availability" value={isAvailable ? "Active" : "Inactive"} />
-        <Metric label="Workload" value={profile?.activeWorkload ?? 0} />
-        <Metric label="COD exposure" value={formatPaise(profile?.pendingCodCashPaise ?? 0)} note={`Limit ${formatPaise(profile?.deliveryProfile.effectiveCodCashLimitPaise ?? 0)}`} />
-        <Metric label="Wallet" value={formatPaise(profile?.wallet?.availableBalancePaise ?? 0, profile?.wallet?.currency ?? "INR")} />
-        <Metric label="Base location" value={hasBaseLocation ? "Set" : "Not set"} note={hasBaseLocation ? `${baseLatitude}, ${baseLongitude}` : "Use GPS"} />
-        <Metric label="Radius" value={serviceRadiusKm ? `${serviceRadiusKm} km` : "Not set"} />
-      </View>
-      <Card>
-        <Text style={{ color: "#123A5A", fontSize: 18, fontWeight: "900" }}>COD handover UPI</Text>
-        {profile?.deliveryProfile.razorpayVirtualUpiId ? (
-          <>
-            <Text selectable style={{ color: "#ED3500", fontSize: 18, fontWeight: "900", marginTop: 8 }}>
-              {profile.deliveryProfile.razorpayVirtualUpiId}
-            </Text>
-            <Text style={{ color: "#6B7280", marginTop: 8 }}>
-              Deposit collected COD cash to this UPI ID. Razorpay Smart Collect will automatically clear verified COD exposure after the payment webhook is received.
-            </Text>
-          </>
-        ) : (
-          <>
-            <Text style={{ color: "#9F2600", fontSize: 14, fontWeight: "900", marginTop: 8 }}>
-              COD handover setup is in progress.
-            </Text>
-            <Text style={{ color: "#6B7280", marginTop: 8 }}>
-              Your COD deposit QR is being prepared. You can continue deliveries and record COD collections while operations completes the setup.
-            </Text>
-            <Text style={{ color: "#8A4B1F", fontSize: 12, fontWeight: "800", marginTop: 8 }}>
-              Until the QR appears, COD collections stay recorded for finance verification.
-            </Text>
-          </>
-        )}
-      </Card>
-      <Card>
-        <Text style={{ color: "#123A5A", fontSize: 18, fontWeight: "900" }}>{profile?.fullName || profile?.email || "Delivery partner"}</Text>
-        <Field label="Phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
-        <Field label="Vehicle number" value={vehicleNumber} onChangeText={setVehicleNumber} />
-        <Button title={isAvailable ? "Available for assignment" : "Unavailable"} tone={isAvailable ? "primary" : "secondary"} onPress={() => setIsAvailable((current) => !current)} />
-        <View style={{ borderColor: "#F3E7E2", borderRadius: 16, borderWidth: 1, gap: 10, padding: 14 }}>
-          <Text style={{ color: "#123A5A", fontSize: 16, fontWeight: "900" }}>Delivery base GPS location</Text>
-          <Text style={{ color: "#6B7280", fontWeight: "700", lineHeight: 20 }}>
-            Stand at your normal pickup or service starting point, then capture the location. Manual coordinate entry is not needed.
-          </Text>
-          {hasBaseLocation ? (
-            <Text selectable style={{ color: "#123A5A", fontWeight: "900" }}>
-              {baseLatitude}, {baseLongitude}
-            </Text>
-          ) : null}
-          <View
-            style={{
-              backgroundColor: locationStatusStyle.backgroundColor,
-              borderColor: locationStatusStyle.borderColor,
-              borderRadius: 12,
-              borderWidth: 1,
-              padding: 10,
-            }}
-          >
-            <Text style={{ color: locationStatusStyle.color, fontSize: 13, fontWeight: "800", lineHeight: 19 }}>
-              {locationState.message}
-            </Text>
+    <SafeAreaView style={styles.safeArea} edges={["left", "right", "top"]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        enabled={Platform.OS === "ios"}
+        style={{ flex: 1 }}
+      >
+        <ScrollView
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomPadding }]}
+          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={profileQuery.isRefetching}
+              tintColor={colors.primary}
+              onRefresh={() => void profileQuery.refetch()}
+            />
+          }
+        >
+          {/* ─── Apple Header & Hero Card ────────────────────── */}
+          <View style={styles.heroCard}>
+            <View style={styles.heroTopRow}>
+              <View style={styles.avatarWrap}>
+                <HugeiconsIcon icon={UserCircle02Icon} size={34} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <View style={styles.partnerTagRow}>
+                  <Text style={styles.partnerTagText}>LOGISTICS PARTNER</Text>
+                  <View style={styles.verifiedBadge}>
+                    <HugeiconsIcon icon={CheckmarkCircle02Icon} size={12} color={colors.success} strokeWidth={2.5} />
+                    <Text style={styles.verifiedText}>Active Fleet</Text>
+                  </View>
+                </View>
+                <Text style={styles.partnerName} numberOfLines={1}>
+                  {profile?.fullName || profile?.email || "Delivery Partner"}
+                </Text>
+                <Text style={styles.partnerSubtitle}>
+                  {phone || "No phone registered"} • {vehicleNumber || "No vehicle set"}
+                </Text>
+              </View>
+            </View>
+
+            {/* Apple Segmented Availability Toggle */}
+            <View style={styles.availabilityCard}>
+              <View style={styles.availabilityHeader}>
+                <Text style={styles.availabilityLabel}>DISPATCH STATUS</Text>
+                <Text style={[styles.availabilityStatusText, { color: isAvailable ? colors.success : colors.muted }]}>
+                  {isAvailable ? "Online & Ready for Runs" : "Offline / On Break"}
+                </Text>
+              </View>
+
+              <View style={styles.segmentedControl}>
+                <Pressable
+                  onPress={() => setIsAvailable(true)}
+                  style={[styles.segmentBtn, isAvailable ? styles.segmentBtnActive : null]}
+                >
+                  <View style={[styles.statusDot, { backgroundColor: isAvailable ? colors.success : colors.mutedLight }]} />
+                  <Text style={[styles.segmentText, isAvailable ? styles.segmentTextActive : null]}>
+                    Available
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => setIsAvailable(false)}
+                  style={[styles.segmentBtn, !isAvailable ? styles.segmentBtnActive : null]}
+                >
+                  <View style={[styles.statusDot, { backgroundColor: !isAvailable ? colors.warning : colors.mutedLight }]} />
+                  <Text style={[styles.segmentText, !isAvailable ? styles.segmentTextActive : null]}>
+                    Unavailable
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
           </View>
-          <View style={{ gap: 8 }}>
-            <Button title={hasBaseLocation ? "Update GPS location" : "Use current GPS location"} loading={locationState.loading} onPress={useCurrentLocation} />
+
+          {/* ─── Query State Fallbacks ───────────────────────── */}
+          <QueryState
+            loading={profileQuery.isLoading}
+            error={profileQuery.error}
+            onRetry={() => void profileQuery.refetch()}
+          />
+
+          {/* ─── Apple Bento Metrics Grid ────────────────────── */}
+          <View style={styles.bentoSection}>
+            <Text style={styles.sectionTitle}>OPERATIONAL PERFORMANCE</Text>
+
+            <View style={styles.bentoGrid}>
+              {/* Tile 1: Workload */}
+              <View style={styles.bentoTile}>
+                <View style={styles.bentoTop}>
+                  <Text style={styles.bentoCategory}>ACTIVE RUN</Text>
+                  <HugeiconsIcon icon={DeliveryTruck01Icon} size={16} color={colors.primary} strokeWidth={2.2} />
+                </View>
+                <Text style={styles.bentoValue}>{profile?.activeWorkload ?? 0}</Text>
+                <Text style={styles.bentoCaption}>Assigned orders</Text>
+              </View>
+
+              {/* Tile 2: COD Exposure */}
+              <View style={styles.bentoTile}>
+                <View style={styles.bentoTop}>
+                  <Text style={styles.bentoCategory}>COD EXPOSURE</Text>
+                  <HugeiconsIcon icon={Wallet01Icon} size={16} color={colors.warning} strokeWidth={2.2} />
+                </View>
+                <Text style={styles.bentoValue}>
+                  {formatPaise(profile?.pendingCodCashPaise ?? 0)}
+                </Text>
+                <Text style={styles.bentoCaption} numberOfLines={1}>
+                  Limit {formatPaise(profile?.deliveryProfile?.effectiveCodCashLimitPaise ?? 0)}
+                </Text>
+              </View>
+
+              {/* Tile 3: Wallet Available */}
+              <View style={styles.bentoTile}>
+                <View style={styles.bentoTop}>
+                  <Text style={styles.bentoCategory}>WALLET EARNINGS</Text>
+                  <HugeiconsIcon icon={Wallet01Icon} size={16} color={colors.success} strokeWidth={2.2} />
+                </View>
+                <Text style={styles.bentoValue}>
+                  {formatPaise(profile?.wallet?.availableBalancePaise ?? 0, profile?.wallet?.currency ?? "INR")}
+                </Text>
+                <Text style={styles.bentoCaption}>Available for payout</Text>
+              </View>
+
+              {/* Tile 4: Service Radius */}
+              <View style={styles.bentoTile}>
+                <View style={styles.bentoTop}>
+                  <Text style={styles.bentoCategory}>SERVICE ZONE</Text>
+                  <HugeiconsIcon icon={MapsLocation01Icon} size={16} color={colors.blue} strokeWidth={2.2} />
+                </View>
+                <Text style={styles.bentoValue}>
+                  {serviceRadiusKm ? `${serviceRadiusKm} km` : "Standard"}
+                </Text>
+                <Text style={styles.bentoCaption}>Dispatch radius</Text>
+              </View>
+            </View>
+          </View>
+
+          {/* ─── COD Smart Collect UPI Handover Card ─────────── */}
+          <View style={styles.card}>
+            <View style={styles.cardHeaderRow}>
+              <View style={[styles.cardHeaderIconBox, { backgroundColor: colors.primaryMuted }]}>
+                <HugeiconsIcon icon={Wallet01Icon} size={18} color={colors.primary} strokeWidth={2.2} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardHeading}>COD Handover UPI</Text>
+                <Text style={styles.cardSubheading}>Razorpay Smart Collect Virtual Account</Text>
+              </View>
+            </View>
+
+            {profile?.deliveryProfile?.razorpayVirtualUpiId ? (
+              <View style={styles.upiBox}>
+                <Text style={styles.upiLabel}>VIRTUAL UPI ID FOR CASH DEPOSIT</Text>
+                <Text selectable style={styles.upiIdText}>
+                  {profile.deliveryProfile.razorpayVirtualUpiId}
+                </Text>
+                <Text style={styles.upiHelpText}>
+                  Deposit collected cash to this UPI address from GPay, PhonePe, or Paytm. Exposure clears automatically when the bank webhook confirms payment.
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.pendingUpiBox}>
+                <View style={styles.pendingUpiHeader}>
+                  <HugeiconsIcon icon={InformationCircleIcon} size={16} color={colors.warning} strokeWidth={2.2} />
+                  <Text style={styles.pendingUpiTitle}>Virtual UPI Setup Pending</Text>
+                </View>
+                <Text style={styles.pendingUpiText}>
+                  Your dedicated COD deposit UPI ID is being provisioned by finance. You can continue fulfilling orders; cash handovers will be verified via manual reconciliation until activated.
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* ─── Delivery Base GPS Station Card ──────────────── */}
+          <View style={styles.card}>
+            <View style={styles.cardHeaderRow}>
+              <View style={[styles.cardHeaderIconBox, { backgroundColor: colors.blueLight }]}>
+                <HugeiconsIcon icon={Location01Icon} size={18} color={colors.blue} strokeWidth={2.2} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardHeading}>Delivery Base Station</Text>
+                <Text style={styles.cardSubheading}>Proximity origin for order dispatch algorithms</Text>
+              </View>
+            </View>
+
             {hasBaseLocation ? (
-              <Button
-                title="Clear GPS location"
-                tone="secondary"
-                onPress={() => {
-                  setBaseLatitude("");
-                  setBaseLongitude("");
-                  setLocationState({ loading: false, tone: "info", message: "GPS location will be removed when you save the profile." });
-                }}
-              />
+              <View style={styles.coordsBadge}>
+                <View style={styles.coordsDot} />
+                <Text selectable style={styles.coordsText}>
+                  {baseLatitude}, {baseLongitude}
+                </Text>
+              </View>
             ) : null}
-            {locationState.tone === "danger" ? (
-              <Button title="Open Android settings" tone="secondary" onPress={() => void Linking.openSettings()} />
-            ) : null}
+
+            {/* Diagnostic Message */}
+            <View
+              style={[
+                styles.locationMessageCard,
+                locationState.tone === "success"
+                  ? styles.locSuccess
+                  : locationState.tone === "danger"
+                    ? styles.locDanger
+                    : styles.locInfo,
+              ]}
+            >
+              <View style={{ marginTop: 1 }}>
+                <HugeiconsIcon
+                  icon={
+                    locationState.tone === "success"
+                      ? CheckmarkCircle02Icon
+                      : locationState.tone === "danger"
+                        ? AlertCircleIcon
+                        : InformationCircleIcon
+                  }
+                  size={16}
+                  color={
+                    locationState.tone === "success"
+                      ? colors.success
+                      : locationState.tone === "danger"
+                        ? colors.danger
+                        : colors.blue
+                  }
+                  strokeWidth={2.2}
+                />
+              </View>
+              <Text
+                style={[
+                  styles.locationMessageText,
+                  locationState.tone === "success"
+                    ? { color: colors.success }
+                    : locationState.tone === "danger"
+                      ? { color: colors.danger }
+                      : { color: colors.navyLight },
+                ]}
+              >
+                {locationState.message}
+              </Text>
+            </View>
+
+            {/* Actions Row */}
+            <View style={styles.gpsActions}>
+              <Pressable
+                onPress={useCurrentLocation}
+                disabled={locationState.loading}
+                style={[styles.primaryActionBtn, locationState.loading ? styles.btnDisabled : null]}
+              >
+                {locationState.loading ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <View style={styles.btnRow}>
+                    <HugeiconsIcon icon={Location01Icon} size={18} color="#FFFFFF" strokeWidth={2.2} />
+                    <Text style={styles.primaryActionBtnText}>
+                      {hasBaseLocation ? "Update Base GPS" : "Capture Live GPS"}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+
+              {hasBaseLocation ? (
+                <Pressable
+                  onPress={() => {
+                    setBaseLatitude("");
+                    setBaseLongitude("");
+                    setLocationState({
+                      loading: false,
+                      tone: "info",
+                      message: "Base GPS coordinates cleared. Tap Save Profile to apply.",
+                    });
+                  }}
+                  style={styles.secondaryActionBtn}
+                >
+                  <Text style={styles.secondaryActionBtnText}>Clear Base GPS</Text>
+                </Pressable>
+              ) : null}
+
+              {locationState.tone === "danger" ? (
+                <Pressable
+                  onPress={() => void Linking.openSettings()}
+                  style={styles.settingsActionBtn}
+                >
+                  <View style={styles.btnRow}>
+                    <HugeiconsIcon icon={Settings02Icon} size={16} color={colors.navy} strokeWidth={2} />
+                    <Text style={styles.settingsActionBtnText}>Open Device Settings</Text>
+                  </View>
+                </Pressable>
+              ) : null}
+            </View>
           </View>
-        </View>
-        <Field
-          label="Service radius km"
-          value={serviceRadiusKm}
-          onChangeText={setServiceRadiusKm}
-          keyboardType="number-pad"
-          {...(serviceRadiusError ? { error: serviceRadiusError } : {})}
-        />
-        <Field label="Notes" value={notes} onChangeText={setNotes} multiline />
-        {updateMutation.isSuccess ? <StatusChip label="Profile saved" tone="success" /> : null}
-        {updateMutation.error ? <Text style={{ color: "#D64545", fontWeight: "800" }}>{updateMutation.error.message}</Text> : null}
-        <Button title="Save profile" disabled={Boolean(serviceRadiusError)} loading={updateMutation.isPending} onPress={() => updateMutation.mutate()} />
-      </Card>
-    </Screen>
+
+          {/* ─── Vehicle & Contact Details Form ──────────────── */}
+          <View style={styles.card}>
+            <View style={styles.cardHeaderRow}>
+              <View style={[styles.cardHeaderIconBox, { backgroundColor: colors.primaryMuted }]}>
+                <HugeiconsIcon icon={DeliveryTruck01Icon} size={18} color={colors.primary} strokeWidth={2.2} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardHeading}>Vehicle & Contact Details</Text>
+                <Text style={styles.cardSubheading}>Partner vehicle registration and communication</Text>
+              </View>
+            </View>
+
+            <ProfileInputField
+              label="Contact Phone Number"
+              icon={Call02Icon}
+              value={phone}
+              onChangeText={setPhone}
+              keyboardType="phone-pad"
+              placeholder="+91 98765 43210"
+              hint="Customer & vendor contact number for deliveries"
+            />
+
+            <ProfileInputField
+              label="Vehicle Registration Plate"
+              icon={DeliveryTruck01Icon}
+              value={vehicleNumber}
+              onChangeText={setVehicleNumber}
+              autoCapitalize="characters"
+              placeholder="TS 09 FW 7460"
+              hint="Plate number matching your physical vehicle"
+            />
+
+            <ProfileInputField
+              label="Service Radius (km)"
+              icon={MapsLocation01Icon}
+              value={serviceRadiusKm}
+              onChangeText={setServiceRadiusKm}
+              keyboardType="number-pad"
+              placeholder="e.g. 15"
+              error={serviceRadiusError ?? undefined}
+              hint="Max operational distance from your base (1–500 km)"
+            />
+
+            <ProfileInputField
+              label="Delivery Notes & Availability Preferences"
+              value={notes}
+              onChangeText={setNotes}
+              multiline
+              numberOfLines={3}
+              placeholder="Preferred delivery corridors, morning run notes, or gate instructions..."
+              style={styles.textArea}
+            />
+
+            {/* Error or Success Notice */}
+            {updateMutation.isSuccess ? (
+              <View style={styles.successBanner}>
+                <HugeiconsIcon icon={CheckmarkCircle02Icon} size={18} color={colors.success} strokeWidth={2.2} />
+                <Text style={styles.successBannerText}>Profile changes saved successfully.</Text>
+              </View>
+            ) : null}
+
+            {updateMutation.error ? (
+              <View style={styles.errorBanner}>
+                <HugeiconsIcon icon={AlertCircleIcon} size={18} color={colors.danger} strokeWidth={2.2} />
+                <Text style={styles.errorBannerText}>{updateMutation.error.message}</Text>
+              </View>
+            ) : null}
+
+            {/* Save Profile Button */}
+            <Pressable
+              onPress={() => updateMutation.mutate()}
+              disabled={Boolean(serviceRadiusError) || updateMutation.isPending}
+              style={[
+                styles.saveButton,
+                Boolean(serviceRadiusError) || updateMutation.isPending ? styles.btnDisabled : null,
+              ]}
+            >
+              {updateMutation.isPending ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <View style={styles.btnRow}>
+                  <Text style={styles.saveButtonText}>Save Profile Changes</Text>
+                  <HugeiconsIcon icon={ArrowRight01Icon} size={18} color="#FFFFFF" strokeWidth={2.2} />
+                </View>
+              )}
+            </Pressable>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
+
+/* ─── Helpers & Validation (100% logic preserved) ──────── */
 
 function deliveryProfileLocationPayload(baseLatitude: string, baseLongitude: string, serviceRadiusKm: string) {
   const latitude = optionalCoordinate(baseLatitude, -90, 90, "latitude");
@@ -274,3 +670,510 @@ function serviceRadiusValidationError(value: string) {
     ? null
     : "Service radius must be a whole number from 1 to 500 km.";
 }
+
+/* ─── Apple UI Styles ──────────────────────────────────── */
+
+const styles = StyleSheet.create({
+  safeArea: {
+    backgroundColor: colors.bg,
+    flex: 1,
+  },
+  scrollContent: {
+    backgroundColor: colors.bg,
+    gap: 16,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+  },
+
+  /* Hero Card */
+  heroCard: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: 22,
+    borderWidth: 1,
+    gap: 16,
+    padding: 20,
+    shadowColor: "#0F172A",
+    shadowOffset: { height: 4, width: 0 },
+    shadowOpacity: 0.05,
+    shadowRadius: 14,
+  },
+  heroTopRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 14,
+  },
+  avatarWrap: {
+    alignItems: "center",
+    backgroundColor: colors.primary,
+    borderRadius: 22,
+    height: 56,
+    justifyContent: "center",
+    shadowColor: colors.primary,
+    shadowOffset: { height: 4, width: 0 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    width: 56,
+  },
+  partnerTagRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 4,
+  },
+  partnerTagText: {
+    color: colors.primary,
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+  },
+  verifiedBadge: {
+    alignItems: "center",
+    backgroundColor: colors.successLight,
+    borderColor: "#BBF7D0",
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  verifiedText: {
+    color: colors.success,
+    fontSize: 10,
+    fontWeight: "800",
+  },
+  partnerName: {
+    color: colors.navy,
+    fontSize: 20,
+    fontWeight: "900",
+    letterSpacing: -0.3,
+  },
+  partnerSubtitle: {
+    color: colors.muted,
+    fontSize: 13,
+    fontWeight: "600",
+    marginTop: 2,
+  },
+
+  /* Availability Segmented Control */
+  availabilityCard: {
+    backgroundColor: colors.softSurface,
+    borderColor: colors.border,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 10,
+    padding: 12,
+  },
+  availabilityHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  availabilityLabel: {
+    color: colors.mutedLight,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 0.5,
+  },
+  availabilityStatusText: {
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  segmentedControl: {
+    backgroundColor: "#F1F5F9",
+    borderRadius: 10,
+    flexDirection: "row",
+    padding: 3,
+  },
+  segmentBtn: {
+    alignItems: "center",
+    borderRadius: 8,
+    flex: 1,
+    flexDirection: "row",
+    gap: 6,
+    justifyContent: "center",
+    paddingVertical: 9,
+  },
+  segmentBtnActive: {
+    backgroundColor: "#FFFFFF",
+    shadowColor: "#000",
+    shadowOffset: { height: 2, width: 0 },
+    shadowOpacity: 0.08,
+    shadowRadius: 5,
+  },
+  statusDot: {
+    borderRadius: 999,
+    height: 8,
+    width: 8,
+  },
+  segmentText: {
+    color: colors.muted,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  segmentTextActive: {
+    color: colors.navy,
+    fontWeight: "900",
+  },
+
+  /* Bento Grid */
+  bentoSection: {
+    gap: 10,
+  },
+  sectionTitle: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+    marginLeft: 4,
+  },
+  bentoGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  bentoTile: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: 16,
+    borderWidth: 1,
+    flex: 1,
+    gap: 4,
+    minWidth: "47%",
+    padding: 14,
+    shadowColor: "#0F172A",
+    shadowOffset: { height: 2, width: 0 },
+    shadowOpacity: 0.03,
+    shadowRadius: 8,
+  },
+  bentoTop: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  bentoCategory: {
+    color: colors.mutedLight,
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 0.5,
+  },
+  bentoValue: {
+    color: colors.navy,
+    fontSize: 20,
+    fontWeight: "900",
+    letterSpacing: -0.3,
+    marginTop: 2,
+  },
+  bentoCaption: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+
+  /* Standard Apple Card */
+  card: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: 20,
+    borderWidth: 1,
+    gap: 14,
+    padding: 18,
+    shadowColor: "#0F172A",
+    shadowOffset: { height: 4, width: 0 },
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
+  },
+  cardHeaderRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+  },
+  cardHeaderIconBox: {
+    alignItems: "center",
+    borderRadius: 12,
+    height: 38,
+    justifyContent: "center",
+    width: 38,
+  },
+  cardHeading: {
+    color: colors.navy,
+    fontSize: 16,
+    fontWeight: "900",
+  },
+  cardSubheading: {
+    color: colors.muted,
+    fontSize: 12,
+    fontWeight: "500",
+    marginTop: 1,
+  },
+
+  /* UPI Box */
+  upiBox: {
+    backgroundColor: colors.softSurface,
+    borderColor: "#E2E8F0",
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 6,
+    padding: 14,
+  },
+  upiLabel: {
+    color: colors.mutedLight,
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 0.5,
+  },
+  upiIdText: {
+    color: colors.primary,
+    fontSize: 18,
+    fontWeight: "900",
+    letterSpacing: 0.3,
+  },
+  upiHelpText: {
+    color: colors.body,
+    fontSize: 12,
+    fontWeight: "500",
+    lineHeight: 18,
+    marginTop: 2,
+  },
+  pendingUpiBox: {
+    backgroundColor: colors.warningLight,
+    borderColor: "#FDE68A",
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 6,
+    padding: 14,
+  },
+  pendingUpiHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 6,
+  },
+  pendingUpiTitle: {
+    color: colors.warning,
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  pendingUpiText: {
+    color: "#78350F",
+    fontSize: 12,
+    fontWeight: "500",
+    lineHeight: 18,
+  },
+
+  /* GPS Coords Badge */
+  coordsBadge: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    backgroundColor: colors.softSurface,
+    borderColor: colors.border,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  coordsDot: {
+    backgroundColor: colors.success,
+    borderRadius: 999,
+    height: 7,
+    width: 7,
+  },
+  coordsText: {
+    color: colors.navy,
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 0.2,
+  },
+
+  /* Location Tone Box */
+  locationMessageCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 10,
+    padding: 12,
+  },
+  locationMessageText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 18,
+  },
+  locSuccess: {
+    backgroundColor: colors.successLight,
+    borderColor: "#BBF7D0",
+  },
+  locDanger: {
+    backgroundColor: colors.dangerLight,
+    borderColor: "#FECACA",
+  },
+  locInfo: {
+    backgroundColor: colors.blueLight,
+    borderColor: "#BFDBFE",
+  },
+
+  /* GPS Actions */
+  gpsActions: {
+    gap: 8,
+  },
+  primaryActionBtn: {
+    alignItems: "center",
+    backgroundColor: colors.primary,
+    borderRadius: 12,
+    height: 48,
+    justifyContent: "center",
+    shadowColor: colors.primary,
+    shadowOffset: { height: 4, width: 0 },
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+  },
+  primaryActionBtnText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  secondaryActionBtn: {
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: 12,
+    borderWidth: 1,
+    height: 44,
+    justifyContent: "center",
+  },
+  secondaryActionBtnText: {
+    color: colors.muted,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  settingsActionBtn: {
+    alignItems: "center",
+    backgroundColor: colors.softSurface,
+    borderColor: colors.border,
+    borderRadius: 12,
+    borderWidth: 1,
+    height: 44,
+    justifyContent: "center",
+  },
+  settingsActionBtnText: {
+    color: colors.navy,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+
+  /* Form Inputs */
+  inputGroup: {
+    gap: 6,
+  },
+  inputLabel: {
+    color: colors.navyLight,
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.2,
+  },
+  inputContainer: {
+    alignItems: "center",
+    backgroundColor: colors.softSurface,
+    borderColor: colors.border,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    flexDirection: "row",
+    minHeight: 50,
+    paddingHorizontal: 12,
+  },
+  inputContainerFocused: {
+    backgroundColor: "#FFFFFF",
+    borderColor: colors.primary,
+  },
+  inputContainerError: {
+    backgroundColor: colors.dangerLight,
+    borderColor: colors.danger,
+  },
+  inputIconBox: {
+    marginRight: 10,
+  },
+  inputField: {
+    color: colors.ink,
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "600",
+    paddingHorizontal: 4,
+    paddingVertical: Platform.OS === "ios" ? 14 : 8,
+  },
+  textArea: {
+    minHeight: 70,
+    textAlignVertical: "top",
+  },
+  hintText: {
+    color: colors.mutedLight,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  errorText: {
+    color: colors.danger,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+
+  /* Banners */
+  successBanner: {
+    alignItems: "center",
+    backgroundColor: colors.successLight,
+    borderColor: "#BBF7D0",
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    padding: 12,
+  },
+  successBannerText: {
+    color: colors.success,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  errorBanner: {
+    alignItems: "center",
+    backgroundColor: colors.dangerLight,
+    borderColor: "#FECACA",
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    padding: 12,
+  },
+  errorBannerText: {
+    color: colors.danger,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+
+  /* Save CTA */
+  saveButton: {
+    alignItems: "center",
+    backgroundColor: colors.primary,
+    borderRadius: 12,
+    height: 50,
+    justifyContent: "center",
+    marginTop: 6,
+    shadowColor: colors.primary,
+    shadowOffset: { height: 6, width: 0 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+  },
+  saveButtonText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "900",
+  },
+  btnRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+  },
+  btnDisabled: {
+    opacity: 0.5,
+  },
+});
