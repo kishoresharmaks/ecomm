@@ -453,6 +453,7 @@ export type MobileOrderDetail = Omit<MobileOrderSummary, "items"> & {
   }>;
   deliveryDetail?: {
     deliveryMode?: string | null;
+    handoverPin?: string | null;
     partnerName?: string | null;
     partnerPhone?: string | null;
     trackingReference?: string | null;
@@ -785,6 +786,7 @@ export type MobileTrackedOrder = {
   }>;
   deliveryDetail?: {
     deliveryMode?: string | null;
+    handoverPin?: string | null;
     partnerName?: string | null;
     partnerPhone?: string | null;
     trackingReference?: string | null;

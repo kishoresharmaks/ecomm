@@ -349,6 +349,17 @@ export default function OrderDetailScreen() {
         </Section>
 
         <Section icon={DeliveryBox01Icon} title="Delivery">
+          {order.deliveryDetail?.deliveryMode === "LOCAL_DELIVERY_PARTNER" &&
+          order.deliveryDetail?.handoverPin &&
+          order.deliveryStatus !== "DELIVERED" ? (
+            <View style={styles.pinCard}>
+              <Text style={styles.pinHeader}>DOORSTEP DELIVERY PIN</Text>
+              <Text style={styles.pinValue}>{order.deliveryDetail.handoverPin}</Text>
+              <Text style={styles.pinDesc}>
+                Share this 4-digit code with your 1HandIndia delivery partner upon package arrival.
+              </Text>
+            </View>
+          ) : null}
           <View style={styles.detailGrid}>
             <Detail label="Delivery status" value={formatStatus(order.deliveryDetail?.status ?? order.deliveryStatus)} />
             <Detail label="Mode" value={formatStatus(order.deliveryDetail?.deliveryMode ?? "Standard")} />
@@ -819,6 +830,34 @@ const styles = StyleSheet.create({
     shadowOffset: { height: 6, width: 0 },
     shadowOpacity: 0.04,
     shadowRadius: 16,
+  },
+  pinCard: {
+    alignItems: "center",
+    backgroundColor: "#FFF4EF",
+    borderColor: "#FFD4C2",
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 12,
+    padding: 14,
+  },
+  pinHeader: {
+    color: colors.primary,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+  },
+  pinValue: {
+    color: colors.primary,
+    fontSize: 26,
+    fontWeight: "900",
+    letterSpacing: 6,
+    marginVertical: 4,
+  },
+  pinDesc: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: "600",
+    textAlign: "center",
   },
   heroTop: {
     alignItems: "center",
