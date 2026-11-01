@@ -8,11 +8,11 @@ import {
   ViewIcon,
   ViewOffSlashIcon,
 } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react-native";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import * as Linking from "expo-linking";
 import { Stack } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -22,6 +22,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  type TextInputProps,
   View,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
@@ -40,29 +41,6 @@ import { revokeCurrentDeliveryPushToken } from "../../src/features/delivery/use-
 import { webBaseUrl } from "../../src/lib/api";
 
 WebBrowser.maybeCompleteAuthSession();
-
-function GoogleIcon({ size = 20 }: { size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path
-        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-        fill="#4285F4"
-      />
-      <Path
-        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-        fill="#34A853"
-      />
-      <Path
-        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-        fill="#FBBC05"
-      />
-      <Path
-        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-        fill="#EA4335"
-      />
-    </Svg>
-  );
-}
 
 const colors = {
   primary: "#ED3500",
@@ -96,6 +74,77 @@ type ClerkSignInResource = {
   attemptSecondFactor: (params: Record<string, unknown>) => Promise<ClerkSignInResource>;
 };
 
+function GoogleIcon({ size = 20 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+        fill="#4285F4"
+      />
+      <Path
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+        fill="#34A853"
+      />
+      <Path
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+        fill="#FBBC05"
+      />
+      <Path
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+        fill="#EA4335"
+      />
+    </Svg>
+  );
+}
+
+interface AuthInputProps extends TextInputProps {
+  label: string;
+  icon?: IconSvgElement;
+  rightElement?: React.ReactNode;
+}
+
+function AuthInput({ label, icon, rightElement, style, ...props }: AuthInputProps) {
+  const [isFocused, setIsFocused] = useState(false);
+  const inputRef = useRef<TextInput>(null);
+
+  return (
+    <View style={styles.fieldGroup}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <Pressable
+        onPress={() => inputRef.current?.focus()}
+        style={[styles.inputWrapper, isFocused ? styles.inputWrapperFocused : null]}
+      >
+        {icon ? (
+          <View style={styles.inputIconBox} pointerEvents="none">
+            <HugeiconsIcon
+              icon={icon}
+              size={18}
+              color={isFocused ? colors.primary : colors.muted}
+              strokeWidth={2}
+            />
+          </View>
+        ) : null}
+        <TextInput
+          ref={inputRef}
+          onFocus={(e) => {
+            setIsFocused(true);
+            props.onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setIsFocused(false);
+            props.onBlur?.(e);
+          }}
+          placeholderTextColor={colors.mutedLight}
+          selectionColor={colors.primary}
+          style={[styles.inputField, style]}
+          {...props}
+        />
+        {rightElement}
+      </Pressable>
+    </View>
+  );
+}
+
 export default function DeliverySignInScreen() {
   const deliveryAuth = useMobileDeliveryAuth();
   const { isSignedIn, signOut } = useAuth();
@@ -106,7 +155,6 @@ export default function DeliverySignInScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [focusedInput, setFocusedInput] = useState<"email" | "password" | "code" | null>(null);
 
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -338,14 +386,16 @@ export default function DeliverySignInScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
+      enabled={Platform.OS === "ios"}
       style={{ backgroundColor: colors.bg, flex: 1 }}
     >
       <Stack.Screen options={{ headerShown: false }} />
 
       <ScrollView
-        automaticallyAdjustKeyboardInsets
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       >
         {/* ─── Brand & Header Area ────────────────────────── */}
@@ -446,91 +496,65 @@ export default function DeliverySignInScreen() {
                   </View>
                 ) : null}
 
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.fieldLabel}>
-                    {selectedSecondFactor?.strategy === "backup_code" ? "Backup code" : "6-Digit code"}
-                  </Text>
-                  <View style={[styles.inputWrapper, focusedInput === "code" ? styles.inputWrapperFocused : null]}>
-                    <TextInput
-                      accessibilityLabel="Verification code"
-                      autoCapitalize="none"
-                      autoComplete="one-time-code"
-                      keyboardType={selectedSecondFactor?.strategy === "backup_code" ? "default" : "number-pad"}
-                      maxLength={selectedSecondFactor?.strategy === "backup_code" ? 32 : 6}
-                      onBlur={() => setFocusedInput(null)}
-                      onFocus={() => setFocusedInput("code")}
-                      onChangeText={(value) => setCode(
-                        selectedSecondFactor?.strategy === "backup_code" ? value : value.replace(/\D/g, ""),
-                      )}
-                      placeholder={selectedSecondFactor?.strategy === "backup_code" ? "Enter backup code" : "000000"}
-                      placeholderTextColor={colors.mutedLight}
-                      selectionColor={colors.primary}
-                      style={[styles.inputField, { flex: 1, letterSpacing: 4, fontWeight: "800" }]}
-                      textContentType="oneTimeCode"
-                      value={code}
-                    />
-                  </View>
-                </View>
+                <AuthInput
+                  label={selectedSecondFactor?.strategy === "backup_code" ? "Backup code" : "6-Digit code"}
+                  accessibilityLabel="Verification code"
+                  autoCapitalize="none"
+                  autoComplete="one-time-code"
+                  keyboardType={selectedSecondFactor?.strategy === "backup_code" ? "default" : "number-pad"}
+                  maxLength={selectedSecondFactor?.strategy === "backup_code" ? 32 : 6}
+                  onChangeText={(value) => setCode(
+                    selectedSecondFactor?.strategy === "backup_code" ? value : value.replace(/\D/g, ""),
+                  )}
+                  placeholder={selectedSecondFactor?.strategy === "backup_code" ? "Enter backup code" : "000000"}
+                  style={{ letterSpacing: 4, fontWeight: "800" }}
+                  textContentType="oneTimeCode"
+                  value={code}
+                />
               </>
             ) : null}
 
-            {/* Email Field */}
-            <View style={[styles.fieldGroup, verificationMode ? styles.hidden : null]}>
-              <Text style={styles.fieldLabel}>Registered Email or Phone</Text>
-              <View style={[styles.inputWrapper, focusedInput === "email" ? styles.inputWrapperFocused : null]}>
-                <View style={styles.inputIconBox}>
-                  <HugeiconsIcon icon={Mail01Icon} size={18} color={focusedInput === "email" ? colors.primary : colors.muted} strokeWidth={2} />
-                </View>
-                <TextInput
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  editable={busy === null}
-                  keyboardType="email-address"
-                  onBlur={() => setFocusedInput(null)}
-                  onFocus={() => setFocusedInput("email")}
-                  placeholder="partner@example.com"
-                  placeholderTextColor={colors.mutedLight}
-                  selectionColor={colors.primary}
-                  style={styles.inputField}
-                  value={email}
-                  onChangeText={setEmail}
-                />
-              </View>
-            </View>
+            {/* Email Field with isolated focus state */}
+            {!verificationMode ? (
+              <AuthInput
+                label="Registered Email or Phone"
+                icon={Mail01Icon}
+                autoCapitalize="none"
+                autoComplete="email"
+                editable={busy === null}
+                keyboardType="email-address"
+                placeholder="partner@example.com"
+                value={email}
+                onChangeText={setEmail}
+              />
+            ) : null}
 
-            {/* Password Field */}
-            <View style={[styles.fieldGroup, verificationMode ? styles.hidden : null]}>
-              <Text style={styles.fieldLabel}>Password</Text>
-              <View style={[styles.inputWrapper, focusedInput === "password" ? styles.inputWrapperFocused : null]}>
-                <View style={styles.inputIconBox}>
-                  <HugeiconsIcon icon={LockPasswordIcon} size={18} color={focusedInput === "password" ? colors.primary : colors.muted} strokeWidth={2} />
-                </View>
-                <TextInput
-                  editable={busy === null}
-                  onBlur={() => setFocusedInput(null)}
-                  onFocus={() => setFocusedInput("password")}
-                  placeholder="Enter your secret password"
-                  placeholderTextColor={colors.mutedLight}
-                  secureTextEntry={!showPassword}
-                  selectionColor={colors.primary}
-                  style={styles.inputField}
-                  value={password}
-                  onChangeText={setPassword}
-                />
-                <Pressable
-                  onPress={() => setShowPassword(!showPassword)}
-                  style={styles.eyeToggle}
-                  hitSlop={8}
-                >
-                  <HugeiconsIcon
-                    icon={showPassword ? ViewOffSlashIcon : ViewIcon}
-                    size={20}
-                    color={colors.muted}
-                    strokeWidth={1.8}
-                  />
-                </Pressable>
-              </View>
-            </View>
+            {/* Password Field with isolated focus state and eye toggle */}
+            {!verificationMode ? (
+              <AuthInput
+                label="Password"
+                icon={LockPasswordIcon}
+                editable={busy === null}
+                placeholder="Enter your secret password"
+                secureTextEntry={!showPassword}
+                value={password}
+                onChangeText={setPassword}
+                rightElement={
+                  <Pressable
+                    onPress={() => setShowPassword(!showPassword)}
+                    style={styles.eyeToggle}
+                    hitSlop={12}
+                  >
+                    <HugeiconsIcon
+                      icon={showPassword ? ViewOffSlashIcon : ViewIcon}
+                      size={20}
+                      color={colors.muted}
+                      strokeWidth={1.8}
+                    />
+                  </Pressable>
+                }
+              />
+            ) : null}
 
             {/* Notice banner */}
             {notice ? (
@@ -836,16 +860,12 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1.5,
     flexDirection: "row",
-    height: 52,
+    minHeight: 52,
     paddingHorizontal: 14,
   },
   inputWrapperFocused: {
     backgroundColor: "#FFFFFF",
     borderColor: colors.primary,
-    shadowColor: colors.primary,
-    shadowOffset: { height: 2, width: 0 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
   },
   inputIconBox: {
     marginRight: 10,
@@ -855,11 +875,11 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     fontWeight: "600",
-    height: "100%",
-    padding: 0,
+    paddingVertical: Platform.OS === "ios" ? 14 : 8,
+    paddingHorizontal: 4,
   },
   eyeToggle: {
-    padding: 4,
+    padding: 6,
   },
 
   /* Banners */
