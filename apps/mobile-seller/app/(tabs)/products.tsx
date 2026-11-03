@@ -723,7 +723,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xl,
+    paddingBottom: 110,
   },
   emptyListContent: {
     flexGrow: 1,
