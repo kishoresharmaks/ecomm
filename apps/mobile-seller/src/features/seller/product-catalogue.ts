@@ -6,7 +6,8 @@ export type ProductCatalogueFilter =
   | "under-review"
   | "rejected"
   | "inactive"
-  | "draft";
+  | "draft"
+  | "archived";
 
 export type ProductCatalogueTone = "info" | "success" | "warning" | "danger";
 
@@ -17,11 +18,12 @@ export const PRODUCT_CATALOGUE_FILTERS: Array<{ label: string; value: ProductCat
   { label: "Rejected", value: "rejected" },
   { label: "Inactive", value: "inactive" },
   { label: "Draft", value: "draft" },
+  { label: "Archived", value: "archived" },
 ];
 
 export type ProductCatalogueQuery = {
   search?: string;
-  status?: "ACTIVE" | "INACTIVE" | "DRAFT";
+  status?: "ACTIVE" | "INACTIVE" | "DRAFT" | "ARCHIVED";
   approvalStatus?: "APPROVED" | "PENDING_APPROVAL" | "REJECTED";
 };
 
@@ -47,6 +49,8 @@ export function buildProductCatalogueQuery(
     query.status = "INACTIVE";
   } else if (filter === "draft") {
     query.status = "DRAFT";
+  } else if (filter === "archived") {
+    query.status = "ARCHIVED";
   }
 
   return query;

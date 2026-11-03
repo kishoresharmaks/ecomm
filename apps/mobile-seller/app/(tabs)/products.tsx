@@ -1,6 +1,7 @@
 import {
   Add01Icon,
   Archive01Icon,
+  ArchiveRestoreIcon,
   ArrowRight01Icon,
   Edit02Icon,
   PackageIcon,
@@ -50,6 +51,7 @@ import {
 import {
   archiveSellerProduct,
   listSellerProducts,
+  unarchiveSellerProduct,
   type PageResult,
   type ProductSummary,
 } from "../../src/features/seller/seller-api";
@@ -71,6 +73,7 @@ export default function SellerProductsScreen() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState<ProductCatalogueFilter>("all");
   const [archiveProduct, setArchiveProduct] = useState<ProductSummary | null>(null);
+  const [unarchiveProduct, setUnarchiveProduct] = useState<ProductSummary | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<ToastState>({ visible: false, message: "", type: "success" });
 
@@ -131,6 +134,31 @@ export default function SellerProductsScreen() {
       setToast({
         visible: true,
         message: error instanceof Error ? error.message : "Product could not be archived.",
+        type: "error",
+      });
+    },
+  });
+
+  const unarchiveMutation = useMutation({
+    mutationFn: (productId: string) => unarchiveSellerProduct(auth.authHeaders, productId),
+    onSuccess: (product, productId) => {
+      queryClient.setQueryData<ProductPages>(productQueryKey, (current) =>
+        removeProductFromPages(current, productId),
+      );
+      setToast({
+        visible: true,
+        message:
+          product.status === "ACTIVE"
+            ? "Product unarchived and published live."
+            : "Product unarchived and restored to draft.",
+        type: "success",
+      });
+      void queryClient.invalidateQueries({ queryKey: ["seller-products", auth.authKey] });
+    },
+    onError: (error) => {
+      setToast({
+        visible: true,
+        message: error instanceof Error ? error.message : "Product could not be unarchived.",
         type: "error",
       });
     },
@@ -237,8 +265,10 @@ export default function SellerProductsScreen() {
           <View style={[styles.itemCell, columnCount > 1 ? styles.tabletItemCell : null]}>
             <ProductCatalogueCard
               archiving={archiveMutation.isPending && archiveMutation.variables === item.id}
+              unarchiving={unarchiveMutation.isPending && unarchiveMutation.variables === item.id}
               product={item}
               onArchive={() => setArchiveProduct(item)}
+              onUnarchive={() => setUnarchiveProduct(item)}
               onEdit={() => router.push(`/products/${encodeURIComponent(item.id)}` as Href)}
               onOpen={() => router.push(`/products/detail/${encodeURIComponent(item.id)}` as Href)}
             />
@@ -252,7 +282,7 @@ export default function SellerProductsScreen() {
         title="Archive product"
         message={
           archiveProduct
-            ? `Archive "${archiveProduct.name}"? It will leave your catalogue and cannot be restored from the seller app.`
+            ? `Archive "${archiveProduct.name}"? It will be removed from your active catalogue while preserving order history.`
             : ""
         }
         confirmLabel="Archive"
@@ -263,6 +293,23 @@ export default function SellerProductsScreen() {
           archiveMutation.mutate(productId);
         }}
         onCancel={() => setArchiveProduct(null)}
+      />
+      <ConfirmDialog
+        visible={Boolean(unarchiveProduct)}
+        title="Unarchive product"
+        message={
+          unarchiveProduct
+            ? `Unarchive "${unarchiveProduct.name}"? It will be restored to your catalogue ${unarchiveProduct.approvalStatus === "APPROVED" ? "and published live" : "as a draft"}.`
+            : ""
+        }
+        confirmLabel="Unarchive"
+        onConfirm={() => {
+          if (!unarchiveProduct || unarchiveMutation.isPending) return;
+          const productId = unarchiveProduct.id;
+          setUnarchiveProduct(null);
+          unarchiveMutation.mutate(productId);
+        }}
+        onCancel={() => setUnarchiveProduct(null)}
       />
       <Toast
         visible={toast.visible}
@@ -386,13 +433,17 @@ function CatalogueHeader({
 
 function ProductCatalogueCard({
   archiving,
+  unarchiving,
   onArchive,
+  onUnarchive,
   onEdit,
   onOpen,
   product,
 }: {
   archiving: boolean;
+  unarchiving?: boolean;
   onArchive: () => void;
+  onUnarchive?: () => void;
   onEdit: () => void;
   onOpen: () => void;
   product: ProductSummary;
@@ -474,24 +525,45 @@ function ProductCatalogueCard({
           <Text style={styles.editActionText}>Edit</Text>
         </Pressable>
         <View style={styles.actionDivider} />
-        <Pressable
-          accessibilityLabel={`Archive ${product.name}`}
-          accessibilityRole="button"
-          disabled={archiving}
-          onPress={onArchive}
-          style={({ pressed }) => [
-            styles.cardAction,
-            archiving ? styles.disabled : null,
-            pressed ? styles.pressedSurface : null,
-          ]}
-        >
-          {archiving ? (
-            <ActivityIndicator color={colors.danger} size="small" />
-          ) : (
-            <HugeiconsIcon icon={Archive01Icon} color={colors.danger} size={19} strokeWidth={2.1} />
-          )}
-          <Text style={styles.archiveActionText}>{archiving ? "Archiving" : "Archive"}</Text>
-        </Pressable>
+        {product.status === "ARCHIVED" ? (
+          <Pressable
+            accessibilityLabel={`Unarchive ${product.name}`}
+            accessibilityRole="button"
+            disabled={unarchiving}
+            onPress={onUnarchive}
+            style={({ pressed }) => [
+              styles.cardAction,
+              unarchiving ? styles.disabled : null,
+              pressed ? styles.pressedSurface : null,
+            ]}
+          >
+            {unarchiving ? (
+              <ActivityIndicator color={colors.success} size="small" />
+            ) : (
+              <HugeiconsIcon icon={ArchiveRestoreIcon} color={colors.success} size={19} strokeWidth={2.1} />
+            )}
+            <Text style={styles.unarchiveActionText}>{unarchiving ? "Restoring" : "Unarchive"}</Text>
+          </Pressable>
+        ) : (
+          <Pressable
+            accessibilityLabel={`Archive ${product.name}`}
+            accessibilityRole="button"
+            disabled={archiving}
+            onPress={onArchive}
+            style={({ pressed }) => [
+              styles.cardAction,
+              archiving ? styles.disabled : null,
+              pressed ? styles.pressedSurface : null,
+            ]}
+          >
+            {archiving ? (
+              <ActivityIndicator color={colors.danger} size="small" />
+            ) : (
+              <HugeiconsIcon icon={Archive01Icon} color={colors.danger} size={19} strokeWidth={2.1} />
+            )}
+            <Text style={styles.archiveActionText}>{archiving ? "Archiving" : "Archive"}</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );
@@ -926,6 +998,11 @@ const styles = StyleSheet.create({
   },
   archiveActionText: {
     color: colors.danger,
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  unarchiveActionText: {
+    color: colors.success,
     fontSize: 12,
     fontWeight: "900",
   },

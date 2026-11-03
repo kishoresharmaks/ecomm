@@ -23,6 +23,7 @@ describe("product catalogue helpers", () => {
     });
     expect(buildProductCatalogueQuery("inactive", "")).toEqual({ status: "INACTIVE" });
     expect(buildProductCatalogueQuery("draft", "")).toEqual({ status: "DRAFT" });
+    expect(buildProductCatalogueQuery("archived", "")).toEqual({ status: "ARCHIVED" });
   });
 
   it("selects the primary image before sorted and legacy fallbacks", () => {
@@ -109,6 +110,17 @@ describe("product catalogue helpers", () => {
       }),
     ).toEqual({
       lifecycle: { label: "Live", tone: "success" },
+      approval: { label: "Approved", tone: "success" },
+    });
+    expect(
+      productCatalogueStatuses({
+        id: "product_2",
+        name: "Archived Shoes",
+        status: "ARCHIVED",
+        approvalStatus: "APPROVED",
+      }),
+    ).toEqual({
+      lifecycle: { label: "Archived", tone: "danger" },
       approval: { label: "Approved", tone: "success" },
     });
   });

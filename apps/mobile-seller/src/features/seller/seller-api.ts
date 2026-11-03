@@ -796,6 +796,10 @@ export function archiveSellerProduct(auth: MobileAuthHeaders, productId: string)
   return deleteJson<ProductSummary>({ path: `/seller/products/${encodeURIComponent(productId)}`, auth });
 }
 
+export function unarchiveSellerProduct(auth: MobileAuthHeaders, productId: string) {
+  return postJson<ProductSummary>({ path: `/seller/products/${encodeURIComponent(productId)}/unarchive`, auth });
+}
+
 export function listSellerOrders(auth: MobileAuthHeaders, query: Record<string, string | number | undefined> = {}) {
   return getJson<PageResult<SellerOrder>>({ path: "/seller/orders", auth, searchParams: query });
 }
