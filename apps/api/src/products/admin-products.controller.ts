@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Inject, Param, Patch, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { RoleCode } from "@indihub/database";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
@@ -40,5 +40,11 @@ export class AdminProductsController {
   @ApiOperation({ summary: "Archive a product from admin catalogue management." })
   archiveProduct(@CurrentUser() actor: RequestUser, @Param("productId") productId: string) {
     return this.productsService.archiveAdminProduct(actor, productId);
+  }
+
+  @Post(":productId/unarchive")
+  @ApiOperation({ summary: "Restore an archived product from admin catalogue management." })
+  unarchiveProduct(@CurrentUser() actor: RequestUser, @Param("productId") productId: string) {
+    return this.productsService.unarchiveAdminProduct(actor, productId);
   }
 }

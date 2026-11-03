@@ -28,6 +28,8 @@ describe("ProductsService", () => {
         create: vi.fn(),
         findUnique: vi.fn(),
         findFirst: vi.fn(),
+        findMany: vi.fn(),
+        count: vi.fn(),
         update: vi.fn(),
       },
       productImage: {
@@ -570,6 +572,214 @@ describe("ProductsService", () => {
         entityType: "product",
         entityId: "product_1",
       }),
+    });
+  });
+
+  it("includes archived products without deletedAt filter when seller queries status=ARCHIVED", async () => {
+    prisma.client.seller.findUnique.mockResolvedValue({
+      id: "seller_1",
+      userId: "user_1",
+      status: SellerStatus.APPROVED,
+    });
+    prisma.client.product.findMany.mockResolvedValue([
+      {
+        id: "prod_archived_1",
+        name: "Old Rice",
+        status: ProductStatus.ARCHIVED,
+        deletedAt: new Date("2026-05-24T00:00:00.000Z"),
+        deliveryModeOptions: [],
+      },
+    ]);
+    prisma.client.product.count.mockResolvedValue(1);
+
+    const service = new ProductsService(prisma as never, notifications as never, { isAvailable: () => false } as never);
+
+    const result = await service.listSellerProducts(
+      { id: "user_1", clerkUserId: null, email: "seller@example.com", roles: [] },
+      { status: ProductStatus.ARCHIVED, page: 1, limit: 20 },
+    );
+
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]?.id).toBe("prod_archived_1");
+    expect(prisma.client.product.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sellerId: "seller_1",
+          status: ProductStatus.ARCHIVED,
+        }),
+      }),
+    );
+    const findManyWhere = (prisma.client.product.findMany.mock.calls[0]?.[0] as { where: Record<string, unknown> }).where;
+    expect(findManyWhere).not.toHaveProperty("deletedAt");
+  });
+
+  it("filters by deletedAt: null when seller queries active products", async () => {
+    prisma.client.seller.findUnique.mockResolvedValue({
+      id: "seller_1",
+      userId: "user_1",
+      status: SellerStatus.APPROVED,
+    });
+    prisma.client.product.findMany.mockResolvedValue([]);
+    prisma.client.product.count.mockResolvedValue(0);
+
+    const service = new ProductsService(prisma as never, notifications as never, { isAvailable: () => false } as never);
+
+    await service.listSellerProducts(
+      { id: "user_1", clerkUserId: null, email: "seller@example.com", roles: [] },
+      { status: ProductStatus.ACTIVE, page: 1, limit: 20 },
+    );
+
+    const findManyWhere = (prisma.client.product.findMany.mock.calls[0]?.[0] as { where: Record<string, unknown> }).where;
+    expect(findManyWhere).toMatchObject({
+      sellerId: "seller_1",
+      deletedAt: null,
+      status: ProductStatus.ACTIVE,
+    });
+  });
+
+  it("allows seller to read their archived product via getSellerProduct", async () => {
+    prisma.client.seller.findUnique.mockResolvedValue({
+      id: "seller_1",
+      userId: "user_1",
+      status: SellerStatus.APPROVED,
+    });
+    prisma.client.product.findFirst.mockResolvedValue({
+      id: "prod_archived_1",
+      sellerId: "seller_1",
+      name: "Old Rice",
+      status: ProductStatus.ARCHIVED,
+      deletedAt: new Date("2026-05-24T00:00:00.000Z"),
+      deliveryModeOptions: [],
+    });
+
+    const service = new ProductsService(prisma as never, notifications as never, { isAvailable: () => false } as never);
+
+    const result = await service.getSellerProduct(
+      { id: "user_1", clerkUserId: null, email: "seller@example.com", roles: [] },
+      "prod_archived_1",
+    );
+
+    expect(result.id).toBe("prod_archived_1");
+    expect(prisma.client.product.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: "prod_archived_1",
+        sellerId: "seller_1",
+      },
+      include: expect.any(Object),
+    });
+  });
+
+  it("unarchives an approved seller product to ACTIVE and resets deletedAt to null", async () => {
+    prisma.client.seller.findUnique.mockResolvedValue({
+      id: "seller_1",
+      userId: "user_1",
+      status: SellerStatus.APPROVED,
+    });
+    prisma.client.product.findFirst.mockResolvedValue({
+      id: "prod_archived_1",
+      sellerId: "seller_1",
+      categoryId: "cat_1",
+      name: "Old Rice",
+      status: ProductStatus.ARCHIVED,
+      approvalStatus: ApprovalStatus.APPROVED,
+      deletedAt: new Date("2026-05-24T00:00:00.000Z"),
+      deliveryModeOptions: [],
+    });
+    prisma.client.product.update.mockResolvedValue({
+      id: "prod_archived_1",
+      sellerId: "seller_1",
+      categoryId: "cat_1",
+      name: "Old Rice",
+      status: ProductStatus.ACTIVE,
+      approvalStatus: ApprovalStatus.APPROVED,
+      deletedAt: null,
+    });
+    prisma.client.product.findUnique.mockResolvedValue({
+      id: "prod_archived_1",
+      sellerId: "seller_1",
+      categoryId: "cat_1",
+      name: "Old Rice",
+      status: ProductStatus.ACTIVE,
+      approvalStatus: ApprovalStatus.APPROVED,
+      deletedAt: null,
+      deliveryModeOptions: [],
+    });
+
+    const service = new ProductsService(prisma as never, notifications as never, { isAvailable: () => false } as never);
+
+    const result = await service.unarchiveSellerProduct(
+      { id: "user_1", clerkUserId: null, email: "seller@example.com", roles: [] },
+      "prod_archived_1",
+    );
+
+    expect(result.status).toBe(ProductStatus.ACTIVE);
+    expect(prisma.client.product.update).toHaveBeenCalledWith({
+      where: { id: "prod_archived_1" },
+      data: {
+        status: ProductStatus.ACTIVE,
+        deletedAt: null,
+      },
+    });
+    expect(prisma.client.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actor: { connect: { id: "user_1" } },
+        action: "product.unarchived",
+        entityType: "product",
+        entityId: "prod_archived_1",
+      }),
+    });
+  });
+
+  it("unarchives a pending/rejected seller product to DRAFT and resets deletedAt to null", async () => {
+    prisma.client.seller.findUnique.mockResolvedValue({
+      id: "seller_1",
+      userId: "user_1",
+      status: SellerStatus.APPROVED,
+    });
+    prisma.client.product.findFirst.mockResolvedValue({
+      id: "prod_archived_2",
+      sellerId: "seller_1",
+      categoryId: "cat_1",
+      name: "Draft Product",
+      status: ProductStatus.ARCHIVED,
+      approvalStatus: ApprovalStatus.PENDING_APPROVAL,
+      deletedAt: new Date("2026-05-24T00:00:00.000Z"),
+      deliveryModeOptions: [],
+    });
+    prisma.client.product.update.mockResolvedValue({
+      id: "prod_archived_2",
+      sellerId: "seller_1",
+      categoryId: "cat_1",
+      name: "Draft Product",
+      status: ProductStatus.DRAFT,
+      approvalStatus: ApprovalStatus.PENDING_APPROVAL,
+      deletedAt: null,
+    });
+    prisma.client.product.findUnique.mockResolvedValue({
+      id: "prod_archived_2",
+      sellerId: "seller_1",
+      categoryId: "cat_1",
+      name: "Draft Product",
+      status: ProductStatus.DRAFT,
+      approvalStatus: ApprovalStatus.PENDING_APPROVAL,
+      deletedAt: null,
+      deliveryModeOptions: [],
+    });
+
+    const service = new ProductsService(prisma as never, notifications as never, { isAvailable: () => false } as never);
+
+    const result = await service.unarchiveSellerProduct(
+      { id: "user_1", clerkUserId: null, email: "seller@example.com", roles: [] },
+      "prod_archived_2",
+    );
+
+    expect(result.status).toBe(ProductStatus.DRAFT);
+    expect(prisma.client.product.update).toHaveBeenCalledWith({
+      where: { id: "prod_archived_2" },
+      data: {
+        status: ProductStatus.DRAFT,
+        deletedAt: null,
+      },
     });
   });
 });

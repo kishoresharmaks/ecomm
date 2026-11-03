@@ -277,7 +277,7 @@ export class ProductsService {
     const search = query.search?.trim();
     const where: Prisma.ProductWhereInput = {
       sellerId: seller.id,
-      deletedAt: null,
+      ...(query.status === ProductStatus.ARCHIVED ? {} : { deletedAt: null }),
       ...(query.status ? { status: query.status } : {}),
       ...(query.approvalStatus ? { approvalStatus: query.approvalStatus } : {}),
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
@@ -325,7 +325,6 @@ export class ProductsService {
       where: {
         id: productId,
         sellerId: seller.id,
-        deletedAt: null,
       },
       include: productInclude,
     });
@@ -753,6 +752,63 @@ export class ProductsService {
     return product;
   }
 
+  async unarchiveSellerProduct(actor: RequestUser, productId: string) {
+    const seller = await this.resolveSeller(actor);
+    const existing = await this.prisma.client.product.findFirst({
+      where: {
+        id: productId,
+        sellerId: seller.id,
+        status: ProductStatus.ARCHIVED,
+      },
+      include: {
+        deliveryModeOptions: true,
+      },
+    });
+
+    if (!existing) {
+      throw new NotFoundException("Archived seller product not found.");
+    }
+
+    const nextStatus =
+      existing.approvalStatus === ApprovalStatus.APPROVED
+        ? ProductStatus.ACTIVE
+        : ProductStatus.DRAFT;
+
+    const product = await this.prisma.client.$transaction(async (tx) => {
+      const updated = await tx.product.update({
+        where: { id: productId },
+        data: {
+          status: nextStatus,
+          deletedAt: null,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actor: { connect: { id: actor.id } },
+          action: "product.unarchived",
+          entityType: "product",
+          entityId: updated.id,
+          oldValue: existing,
+          newValue: updated,
+        },
+      });
+
+      await this.enqueueProductSearchIndex(
+        updated.id,
+        nextStatus === ProductStatus.ACTIVE ? "product-upserted" : "product-archived",
+        updated.sellerId,
+        updated.categoryId,
+        tx,
+      );
+
+      return updated;
+    });
+
+    await this.invalidateHomepageCache();
+    return this.getProductByIdOrThrow(productId);
+  }
+
   async archiveAdminProduct(actor: RequestUser, productId: string) {
     const existing = await this.prisma.client.product.findFirst({
       where: { id: productId, deletedAt: null },
@@ -795,10 +851,62 @@ export class ProductsService {
     return this.getProductByIdOrThrow(productId);
   }
 
+  async unarchiveAdminProduct(actor: RequestUser, productId: string) {
+    const existing = await this.prisma.client.product.findFirst({
+      where: { id: productId, status: ProductStatus.ARCHIVED },
+      include: productInclude,
+    });
+
+    if (!existing) {
+      throw new NotFoundException("Archived product not found.");
+    }
+
+    const nextStatus =
+      existing.approvalStatus === ApprovalStatus.APPROVED
+        ? ProductStatus.ACTIVE
+        : ProductStatus.DRAFT;
+
+    const updatedProduct = await this.prisma.client.product.update({
+      where: { id: productId },
+      data: {
+        status: nextStatus,
+        deletedAt: null,
+      },
+    });
+
+    await this.prisma.client.auditLog.create({
+      data: {
+        actor: { connect: { id: actor.id } },
+        action: "admin.product.unarchived",
+        entityType: "product",
+        entityId: productId,
+        oldValue: {
+          status: existing.status,
+          approvalStatus: existing.approvalStatus,
+          deletedAt: existing.deletedAt,
+        },
+        newValue: {
+          status: updatedProduct.status,
+          approvalStatus: updatedProduct.approvalStatus,
+          deletedAt: updatedProduct.deletedAt,
+        },
+      },
+    });
+
+    await this.enqueueProductSearchIndex(
+      productId,
+      nextStatus === ProductStatus.ACTIVE ? "product-upserted" : "product-archived",
+      existing.sellerId,
+      existing.categoryId,
+    );
+    await this.invalidateHomepageCache();
+    return this.getProductByIdOrThrow(productId);
+  }
+
   async listAdminProducts(query: ProductQueryDto) {
     const search = query.search?.trim();
     const where: Prisma.ProductWhereInput = {
-      deletedAt: null,
+      ...(query.status === ProductStatus.ARCHIVED ? {} : { deletedAt: null }),
       ...(query.status ? { status: query.status } : {}),
       ...(query.approvalStatus ? { approvalStatus: query.approvalStatus } : {}),
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),

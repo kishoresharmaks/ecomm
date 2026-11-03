@@ -1018,6 +1018,16 @@ export function archiveSellerProduct(auth: IndihubAuthHeaders, productId: string
   );
 }
 
+export function unarchiveSellerProduct(auth: IndihubAuthHeaders, productId: string) {
+  return indihubFetch<ProductSummary>(
+    `/api/seller/products/${encodeURIComponent(productId)}/unarchive`,
+    {
+      method: "POST",
+    },
+    auth,
+  );
+}
+
 export function listSellerOrders(
   auth: IndihubAuthHeaders,
   query: {

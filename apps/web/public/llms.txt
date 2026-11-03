@@ -1,0 +1,29 @@
+# 1HandIndia
+> 1HandIndia (operated by BEES HUB FARMLAND PRIVATE LIMITED) is an Indian multi-vendor digital commerce marketplace connecting consumers and business buyers with verified local merchants, regional producers, service providers, and wholesale distributors across India.
+
+## Main Sections
+- [Homepage](https://1handindia.com/): Central consumer storefront for hyperlocal shopping, live discounts, nearby verified stores, and everyday essentials.
+- [Stores Directory](https://1handindia.com/stores): Directory of approved Indian retail merchants, neighborhood shops, and authorized brand distributors with physical location tracking.
+- [Categories](https://1handindia.com/categories): Comprehensive retail product catalog covering fresh farm produce, groceries, electronics, apparel, personal care, and home goods.
+- [Services Marketplace](https://1handindia.com/services): On-demand local and remote service booking platform for repairs, installations, maintenance, and quote-first consultation.
+- [Live Deals](https://1handindia.com/deals): Real-time merchant-funded promotions, flash discounts, and seasonal clearance offers.
+- [Seller Hub](https://1handindia.com/seller): 1HandIndia Seller Hub merchant portal for onboarding, product/service catalog administration, inventory control, and order fulfillment.
+- [B2B Marketplace](https://1handindia.com/b2b): Business-to-business commerce portal featuring wholesale catalog, tiered volume pricing, RFQ negotiations, and GST tax invoicing.
+- [Customer Support & Help Center](https://1handindia.com/contact): Customer service portal with official communication channels, grievance redressal, and headquarters address.
+
+## Platform Governance & Key Facts
+- **Corporate Entity**: BEES HUB FARMLAND PRIVATE LIMITED
+- **Registered Headquarters**: 2/26-1, Muhilanvilai, Monikettipottal, Kanyakumari District, Tamil Nadu - 629501, India
+- **Marketplace Model**: Multi-vendor e-commerce with dual fulfillment engines (Hyperlocal Delivery Partner routing within service radii and Pan-India integrated courier freight).
+- **Statutory Taxes & Fiscal Compliance**: Automated GST calculation, mandatory 1% TDS (u/s 194-O) and 1% TCS (u/s 52 CGST Act) compliance, and formal tax invoices issued on every transaction.
+- **Merchant Verification**: Mandatory business KYC, GSTIN verification, and physical store origin geocoding (latitude and longitude) prior to catalog activation.
+- **Supported Payment Methods**: UPI (Google Pay, PhonePe, Paytm), RuPay, Visa, Mastercard, Net Banking, and local Cash on Delivery (COD).
+- **Consumer Grievance & Returns**: Standardized return and replacement windows with automated courier pickup and verified merchant inspection per Indian Consumer Protection (E-Commerce) Rules, 2020.
+
+## Detailed Guides & Specifications
+- [Full LLM Site Overview](https://1handindia.com/llms-full.txt): Complete architectural documentation, category taxonomy, merchant policies, statutory frameworks, and API references.
+- [Privacy Policy](https://1handindia.com/privacy-policy): Platform data handling, cookie policies, and customer privacy terms.
+- [Terms & Conditions](https://1handindia.com/terms-and-conditions): Legal terms of service governing buyers, sellers, and marketplace interactions.
+- [Shipping & Delivery Policy](https://1handindia.com/shipping-policy): Delivery partner radius rules, courier routing timelines, and shipping rate cards.
+- [Refund & Return Policy](https://1handindia.com/refund-return-policy): Return eligibility criteria, inspection standards, and refund settlement schedules.
+- [Seller Policy](https://1handindia.com/seller-policy): Merchant governance, commission structures, payout cycles, and catalog standards.

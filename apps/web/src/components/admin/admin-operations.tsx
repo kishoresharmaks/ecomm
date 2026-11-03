@@ -42,6 +42,7 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Send,
   Settings,
@@ -2415,6 +2416,16 @@ export function AdminProductsPageClient({
       queryClient.invalidateQueries({ queryKey: ["admin-product-approvals"] });
     },
   });
+  const unarchiveProduct = useMutation({
+    mutationFn: (productId: string) =>
+      adminRequest(`/api/admin/products/${productId}/unarchive`, auth.authHeaders, {
+        method: "POST",
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-products"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-product-approvals"] });
+    },
+  });
   const items = listItems(query.data);
   const title = isApprovalQueue ? "Product verification" : "Product catalogue";
   const description = isApprovalQueue
@@ -2451,6 +2462,7 @@ export function AdminProductsPageClient({
               item={item}
               approve={approve}
               archiveProduct={archiveProduct}
+              unarchiveProduct={unarchiveProduct}
               confirmation={confirmation}
             />
           ))}
@@ -18867,6 +18879,7 @@ function ProductCard({
   item,
   approve,
   archiveProduct,
+  unarchiveProduct,
   confirmation,
 }: {
   item: ProductRecord;
@@ -18875,6 +18888,10 @@ function ProductCard({
     isPending: boolean;
   };
   archiveProduct: {
+    mutate: (productId: string) => void;
+    isPending: boolean;
+  };
+  unarchiveProduct: {
     mutate: (productId: string) => void;
     isPending: boolean;
   };
@@ -19056,20 +19073,35 @@ function ProductCard({
                     disabled: approve.isPending,
                     destructive: true,
                   },
-                  {
-                    label: "Archive product",
-                    description: "Remove from listings while preserving audit history",
-                    icon: <Archive className="h-4 w-4 text-[#B42318]" />,
-                    onSelect: () =>
-                      confirmation.requestConfirmation({
-                        title: "Archive product?",
-                        description: `"${item.name}" will be removed from storefront listings. This keeps the audit trail and avoids permanent deletion.`,
-                        confirmLabel: "Archive product",
-                        onConfirm: () => archiveProduct.mutate(item.id),
-                      }),
-                    disabled: archiveProduct.isPending,
-                    destructive: true,
-                  },
+                  item.status === "ARCHIVED"
+                    ? {
+                        label: "Unarchive product",
+                        description: "Restore product back to catalogue",
+                        icon: <RotateCcw className="h-4 w-4 text-[#0F8A5F]" />,
+                        onSelect: () =>
+                          confirmation.requestConfirmation({
+                            title: "Unarchive product?",
+                            description: `"${item.name}" will be restored to catalogue ${item.approvalStatus === "APPROVED" ? "and published live" : "as a draft"}.`,
+                            confirmLabel: "Unarchive product",
+                            tone: "warning",
+                            onConfirm: () => unarchiveProduct.mutate(item.id),
+                          }),
+                        disabled: unarchiveProduct.isPending,
+                      }
+                    : {
+                        label: "Archive product",
+                        description: "Remove from listings while preserving audit history",
+                        icon: <Archive className="h-4 w-4 text-[#B42318]" />,
+                        onSelect: () =>
+                          confirmation.requestConfirmation({
+                            title: "Archive product?",
+                            description: `"${item.name}" will be removed from storefront listings. This keeps the audit trail and avoids permanent deletion.`,
+                            confirmLabel: "Archive product",
+                            onConfirm: () => archiveProduct.mutate(item.id),
+                          }),
+                        disabled: archiveProduct.isPending,
+                        destructive: true,
+                      },
                 ]}
               />
             );

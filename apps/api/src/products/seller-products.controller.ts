@@ -47,4 +47,10 @@ export class SellerProductsController {
   archiveSellerProduct(@CurrentUser() actor: RequestUser, @Param("productId") productId: string) {
     return this.productsService.archiveSellerProduct(actor, productId);
   }
+
+  @Post(":productId/unarchive")
+  @ApiOperation({ summary: "Restore an archived seller-owned product back to catalogue." })
+  unarchiveSellerProduct(@CurrentUser() actor: RequestUser, @Param("productId") productId: string) {
+    return this.productsService.unarchiveSellerProduct(actor, productId);
+  }
 }

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import robots from "../app/robots";
 import {
+  aiSearchBotUserAgents,
+  aiTrainingBotUserAgents,
   buildBreadcrumbJsonLd,
   buildProductJsonLd,
   metadataFromSeo,
@@ -9,6 +12,7 @@ import {
   publicRobotsAllow,
   robotsFromDirective,
   staticPublicSitemapEntries,
+  staticSitemapDefaultDate,
 } from "./seo";
 
 describe("seo helpers", () => {
@@ -210,5 +214,30 @@ describe("seo helpers", () => {
       googleAdsId: "AW-123456789",
       googleSearchConsoleId: "",
     });
+  });
+
+  it("configures AI search citability bots, static fallback dates, and omission of host header in robots()", () => {
+    expect(publicRobotsAllow).toEqual(expect.arrayContaining(["/services", "/llms.txt", "/llms-full.txt"]));
+    expect(privateRobotsDisallow).toEqual(expect.arrayContaining(["/support", "/security"]));
+    expect(aiSearchBotUserAgents).toEqual(expect.arrayContaining(["OAI-SearchBot", "Claude-SearchBot", "PerplexityBot"]));
+    expect(aiTrainingBotUserAgents).toEqual(expect.arrayContaining(["GPTBot", "ClaudeBot", "Google-Extended"]));
+    expect(staticPublicSitemapEntries.map((e) => e.path)).toContain("/services");
+    expect(staticSitemapDefaultDate.toISOString()).toBe("2026-01-01T00:00:00.000Z");
+
+    const robotsResult = robots();
+    expect(robotsResult.host).toBeUndefined();
+    expect(robotsResult.sitemap).toBe("https://1handindia.com/sitemap.xml");
+    expect(Array.isArray(robotsResult.rules)).toBe(true);
+
+    const rules = robotsResult.rules as Array<{ userAgent?: string | string[]; allow?: string[]; disallow?: string[] }>;
+    const generalRule = rules.find((r) => r.userAgent === "*");
+    expect(generalRule).toBeDefined();
+    expect(generalRule?.allow).toEqual(expect.arrayContaining(["/services"]));
+    expect(generalRule?.disallow).toEqual(expect.arrayContaining(["/admin", "/checkout", "/support"]));
+
+    const aiSearchRule = rules.find((r) => Array.isArray(r.userAgent) && r.userAgent.includes("OAI-SearchBot"));
+    expect(aiSearchRule).toBeDefined();
+    expect(aiSearchRule?.allow).toEqual(expect.arrayContaining(["/services"]));
+    expect(aiSearchRule?.disallow).toEqual(expect.arrayContaining(["/admin"]));
   });
 });

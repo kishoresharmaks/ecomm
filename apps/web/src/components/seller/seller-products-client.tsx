@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, CheckCircle2, ClipboardList, Edit3, Eye, ImagePlus, PackagePlus, Plus, Search, Star, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, CheckCircle2, ClipboardList, Edit3, Eye, ImagePlus, PackagePlus, Plus, RotateCcw, Search, Star, Trash2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, SectionHeading, StatusBadge, cn } from "@indihub/ui";
 import {
@@ -29,6 +29,7 @@ import {
   primarySellerImage,
   sellerCategoryLabel,
   sellerCategoryOptions,
+  unarchiveSellerProduct,
   updateSellerProduct,
   type ProductTaxClassification,
   type SellerProductPayload
@@ -213,6 +214,22 @@ export function SellerProductsClient({
       void queryClient.invalidateQueries({ queryKey: ["seller-sales-report", sellerAuth.authKey] });
     },
     onError: (error) => setNotice({ tone: "danger", message: userFacingApiErrorMessage(error) })
+  });
+
+  const unarchiveMutation = useMutation({
+    mutationFn: (productId: string) => unarchiveSellerProduct(sellerAuth.authHeaders, productId),
+    onSuccess: (product) => {
+      setNotice({
+        tone: "success",
+        message:
+          product.status === "ACTIVE"
+            ? "Product unarchived and published live."
+            : "Product unarchived and moved to draft.",
+      });
+      void queryClient.invalidateQueries({ queryKey: ["seller-products", sellerAuth.authKey] });
+      void queryClient.invalidateQueries({ queryKey: ["seller-sales-report", sellerAuth.authKey] });
+    },
+    onError: (error) => setNotice({ tone: "danger", message: userFacingApiErrorMessage(error) }),
   });
 
   useEffect(() => {
@@ -780,6 +797,15 @@ export function SellerProductsClient({
                 })
               }
               archivePending={archiveMutation.isPending}
+              onUnarchive={() =>
+                confirmation.requestConfirmation({
+                  title: "Unarchive this product?",
+                  description: `"${product.name}" will be restored to your active catalogue ${product.approvalStatus === "APPROVED" ? "and published live" : "as a draft"}.`,
+                  confirmLabel: "Unarchive product",
+                  onConfirm: () => unarchiveMutation.mutate(product.id)
+                })
+              }
+              unarchivePending={unarchiveMutation.isPending}
             />
           ))}
         </div>
@@ -919,12 +945,16 @@ function ProductRow({
   product,
   editHref,
   onArchive,
-  archivePending
+  archivePending,
+  onUnarchive,
+  unarchivePending,
 }: {
   product: ProductSummary;
   editHref: Route;
   onArchive: () => void;
   archivePending: boolean;
+  onUnarchive: () => void;
+  unarchivePending: boolean;
 }) {
   const variant = product.variants[0];
   const stockBadge = sellerProductStockBadge(product);
@@ -983,10 +1013,24 @@ function ProductRow({
             Edit
           </Link>
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={onArchive} disabled={archivePending}>
-          <Trash2 className="h-4 w-4" aria-hidden="true" />
-          Archive
-        </Button>
+        {product.status === "ARCHIVED" ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onUnarchive}
+            disabled={unarchivePending}
+            className="border-[#12B76A] text-[#027A48] hover:bg-[#ECFDF3]"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            Unarchive
+          </Button>
+        ) : (
+          <Button type="button" variant="ghost" size="sm" onClick={onArchive} disabled={archivePending}>
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            Archive
+          </Button>
+        )}
       </div>
     </div>
   );

@@ -10,7 +10,15 @@ const clerkConfigured = Boolean(
   process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY,
 );
 
-function securityProxy(request: NextRequest) {
+export function securityProxy(request: NextRequest) {
+  // Next.js App Router intercepts requests with a "Next-Action" header for Server Actions.
+  // apps/web exposes zero Server Actions (all mutations use REST API client calls).
+  // Reject vulnerability scanner probes (e.g. Next-Action: x) and stale action hashes at the edge
+  // before Next.js framework internals throw unhandled "Server Reference ID" errors.
+  if (request.headers.has("next-action")) {
+    return new NextResponse(null, { status: 404 });
+  }
+
   const hostHeader = request.headers.get("host") || "";
   const [hostname = "", port] = hostHeader.split(":");
   const isLocal = hostname === "localhost" || hostname === "192.168.1.2";
@@ -68,7 +76,7 @@ export const proxy = clerkConfigured
 export const config = {
   matcher: [
     {
-      source: "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml).*)",
+      source: "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|llms\\.txt|llms-full\\.txt).*)",
     },
   ],
 };

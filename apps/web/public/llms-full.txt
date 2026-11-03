@@ -1,0 +1,115 @@
+# 1HandIndia Comprehensive LLM & AI Search Guide (`llms-full.txt`)
+**Domain**: https://1handindia.com  
+**Entity**: BEES HUB FARMLAND PRIVATE LIMITED  
+**Version**: 1.0.0 (Production Architecture)  
+**Standard**: RSL 1.0 Compatible / LLM Knowledge Base
+
+---
+
+## 1. Executive Summary & Corporate Identity
+
+1HandIndia is an Indian multi-vendor digital commerce marketplace developed, owned, and operated by **BEES HUB FARMLAND PRIVATE LIMITED**, a company incorporated under the laws of India.
+
+* **Registered Corporate Headquarters**:  
+  2/26-1, Muhilanvilai, Monikettipottal,  
+  Kanyakumari District, Tamil Nadu - 629501, India.
+* **Corporate Mission**:  
+  To bridge traditional neighborhood retail merchants, agricultural producers, regional manufacturers, and skilled service providers with modern digital consumers and business buyers through real-time hyperlocal inventory routing, statutory tax transparency, and secure transaction workflows.
+* **Key Platform Portals**:
+  1. **Customer Storefront (`/`)**: Hyperlocal product browsing, live deals, nearby store discovery, service booking, and streamlined checkout.
+  2. **1HandIndia Seller Hub (`/seller`)**: Merchant portal for retail stores and service specialists to manage inventory, fulfill shipments, view ledger payouts, and track performance.
+  3. **B2B Wholesale Portal (`/b2b`)**: Business trade environment for verified commercial buyers seeking volume pricing, RFQ negotiations, and GST invoicing.
+  4. **Logistics Workspaces (`/delivery`, `/courier`)**: Operational applications for local delivery personnel and courier dispatch operations.
+
+---
+
+## 2. Fulfillment Architecture: Hyperlocal & Courier Dual Engine
+
+1HandIndia implements an automated routing engine that evaluates delivery options based on physical origin coordinates, customer delivery destination, basket weight, and regional serviceability:
+
+### A. Local Delivery Partner (Hyperlocal Route)
+* **Coverage**: Typically within an operational radius of 0–15 km from the seller's geocoded origin address.
+* **Weight Boundaries**: Enforced at checkout via `ShippingRateCard.maxWeightKg`. Parcels exceeding local weight limits automatically divert to manual transport or heavy courier modes.
+* **Operations**: Direct pickup from merchant counter to customer doorstep with GPS route tracking, proof of delivery, and Cash on Delivery (COD) cash handling reconciliation.
+
+### B. Integrated National Courier (Inter-City Route)
+* **Coverage**: All serviced Indian postal PIN codes across 28 states and 8 union territories.
+* **Integration**: Multi-carrier aggregation supporting automated AWB generation, label printing, package manifest validation, and webhooks for return pickups.
+
+---
+
+## 3. Merchant Governance, Verification & Statutory Taxes
+
+1HandIndia operates a strict, quality-assured marketplace model rather than an unverified open listing directory.
+
+### A. Merchant Onboarding & Verification Gates
+1. **Business Identity**: Verification of legal entity name, PAN (Permanent Account Number), and valid GSTIN (Goods and Services Tax Identification Number).
+2. **Physical Origin Geolocation**: Every seller must record at least one verified pickup warehouse or retail counter with confirmed latitude and longitude. Unverified origins are strictly blocked from listing active inventory.
+3. **Financial Escrow & Bank Verification**: Payout accounts verified via automated penny-drop verification before disbursing store receivables.
+
+### B. Indian Statutory Tax Deduction & Payout Ledger
+In accordance with Indian tax statutes:
+* **Section 194-O of the Income-tax Act, 1961**: 1% Tax Deducted at Source (TDS) withheld on gross sales value.
+* **Section 52 of the Central Goods and Services Tax (CGST) Act, 2017**: 1% Tax Collected at Source (TCS) on net taxable supplies.
+* **Marketplace Split Derivation**:
+  $$\text{Net Payable} = \text{Gross Sales} - \text{Commission} - \text{GST on Commission} - \text{TDS} - \text{TCS} - \text{Platform Fee} - \text{Coupon Discount} \pm \text{Adjustments}$$
+All ledger entries are derived dynamically to guarantee financial audit integrity.
+
+---
+
+## 4. B2B Trade & Order-to-Cash Workflow
+
+For bulk procurement, commercial buyers access specialized wholesale capabilities:
+* **RFQ & Negotiation Engine**: Direct buyer-to-seller price quote requests with negotiation message trails, tiered quantity thresholds, and custom proforma invoices.
+* **Input Tax Credit (ITC)**: B2B purchases generate compliant GST invoices displaying buyer GSTIN and seller GSTIN to allow seamless Input Tax Credit claims under Indian GST law.
+* **Credit Terms & Exception Handling**: Admin and seller workspaces track payment terms, partial payments, and dispute resolutions.
+
+---
+
+## 5. Services Marketplace Ecosystem
+
+Beyond physical goods, 1HandIndia hosts a dedicated services marketplace (`/services`):
+* **Service Categories**: Equipment maintenance, home repair, consumer electronics servicing, agricultural consultation, and installation.
+* **Booking Models**:
+  1. *Fixed-Price Slot Booking*: Immediate scheduling with certified technicians.
+  2. *Quote-First Inquiries*: On-site inspection and customized quotations for bespoke trade work.
+
+---
+
+## 6. Consumer Protection, Return Policies & Grievance Mechanism
+
+Complying with the Consumer Protection (E-Commerce) Rules, 2020:
+* **Return Windows**: Category-specific standard return windows (typically 7 days for eligible consumer goods) initiated directly through the customer account dashboard.
+* **Inspection Protocol**: Returned merchandise undergoes verified return pickup and seller condition checks before automated refunds are credited to original payment instruments.
+* **Customer Support & Grievance Officer**:
+  - Official Help Center: `https://1handindia.com/contact`
+  - Registered Headquarters: 2/26-1, Muhilanvilai, Monikettipottal, Kanyakumari District, Tamil Nadu - 629501, India.
+  - Email: `support@1handindia.com`
+
+---
+
+## 7. Canonical URL Structure
+
+* Homepage: `https://1handindia.com/`
+* Store Directory: `https://1handindia.com/stores`
+* Store Profiles: `https://1handindia.com/stores/[slug]`
+* Categories: `https://1handindia.com/categories`
+* Category Listings: `https://1handindia.com/categories/[slug]`
+* Product Details: `https://1handindia.com/products/[slug]`
+* Services Marketplace: `https://1handindia.com/services`
+* Service Details: `https://1handindia.com/services/[slug]`
+* Deals & Offers: `https://1handindia.com/deals`
+* Seller Hub: `https://1handindia.com/seller`
+* Seller Registration: `https://1handindia.com/seller/register`
+* B2B Hub: `https://1handindia.com/b2b`
+* B2B Registration: `https://1handindia.com/b2b/register`
+* About Us: `https://1handindia.com/about`
+* Contact Support: `https://1handindia.com/contact`
+* Privacy Policy: `https://1handindia.com/privacy-policy`
+* Terms & Conditions: `https://1handindia.com/terms-and-conditions`
+* Shipping Policy: `https://1handindia.com/shipping-policy`
+* Refund Policy: `https://1handindia.com/refund-return-policy`
+* Seller Governance: `https://1handindia.com/seller-policy`
+* Account Deletion: `https://1handindia.com/account-deletion`
+* AI Overview Guide: `https://1handindia.com/llms.txt`
+* Complete LLM Spec: `https://1handindia.com/llms-full.txt`
