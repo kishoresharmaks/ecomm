@@ -10,12 +10,16 @@ const clerkConfigured = Boolean(
   process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY,
 );
 
+// Next.js Server Action IDs are 42 hex characters (1 info byte + 40-char hash).
+const SERVER_ACTION_ID_PATTERN = /^[0-9a-f]{42}$/i;
+
 export function securityProxy(request: NextRequest) {
-  // Next.js App Router intercepts requests with a "Next-Action" header for Server Actions.
-  // apps/web exposes zero Server Actions (all mutations use REST API client calls).
-  // Reject vulnerability scanner probes (e.g. Next-Action: x) and stale action hashes at the edge
-  // before Next.js framework internals throw unhandled "Server Reference ID" errors.
-  if (request.headers.has("next-action")) {
+  // apps/web defines no Server Actions, but @clerk/nextjs ships one (invalidateCacheAction)
+  // that ClerkProvider calls before every setActive, so well-formed action IDs must reach Next.js.
+  // Reject only malformed IDs from scanner probes (e.g. Next-Action: x) before Next.js logs
+  // "Server Reference ID" errors. Next.js answers unknown well-formed IDs with its own 404.
+  const actionId = request.headers.get("next-action");
+  if (actionId !== null && !SERVER_ACTION_ID_PATTERN.test(actionId)) {
     return new NextResponse(null, { status: 404 });
   }
 
