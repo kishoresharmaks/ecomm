@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { convertBaseMinorToMarket, defaultMarketCurrency, getMarketCurrency, marketNeedsRefresh, type MarketCurrency } from "@/lib/market-api";
 import { formatMoney } from "@/lib/storefront-api";
@@ -118,12 +118,7 @@ export function MarketProvider({ children }: { children: ReactNode }) {
       market,
       isLoading: marketQuery.isLoading,
       error: marketQuery.error instanceof Error ? marketQuery.error : null,
-      convert: (baseMinor?: number | null) => convertBaseMinorToMarket(baseMinor, market),
-      format: (baseMinor?: number | null) => formatMoney(convertBaseMinorToMarket(baseMinor, market), market.currency, market.locale),
-      formatSellerMinor: (minor?: number | null, currency?: string | null) =>
-        !currency || currency === market.baseCurrency
-          ? formatMoney(convertBaseMinorToMarket(minor, market), market.currency, market.locale)
-          : formatMoney(minor, currency),
+      ...marketFormatters(market),
       language,
       setLanguage
     }),
@@ -135,12 +130,45 @@ export function MarketProvider({ children }: { children: ReactNode }) {
 
 export function useMarket() {
   const context = useContext(MarketContext);
+  // The server always renders the default market. Saved preferences load after mount,
+  // so consumers that hydrate later (streamed or lazy boundaries) must render the
+  // default market first, or React reports a text mismatch (#418).
+  const isHydrated = useSyncExternalStore(subscribeToNothing, () => true, () => false);
 
-  if (!context) {
+  const hydrationSafeContext = useMemo<MarketContextValue | null>(() => {
+    if (!context || isHydrated) {
+      return context;
+    }
+
+    return {
+      ...context,
+      countryCode: "IN",
+      language: "en",
+      market: defaultMarketCurrency,
+      ...marketFormatters(defaultMarketCurrency),
+    };
+  }, [context, isHydrated]);
+
+  if (!hydrationSafeContext) {
     throw new Error("useMarket must be used inside MarketProvider.");
   }
 
-  return context;
+  return hydrationSafeContext;
+}
+
+function subscribeToNothing() {
+  return () => undefined;
+}
+
+function marketFormatters(market: MarketCurrency) {
+  return {
+    convert: (baseMinor?: number | null) => convertBaseMinorToMarket(baseMinor, market),
+    format: (baseMinor?: number | null) => formatMoney(convertBaseMinorToMarket(baseMinor, market), market.currency, market.locale),
+    formatSellerMinor: (minor?: number | null, currency?: string | null) =>
+      !currency || currency === market.baseCurrency
+        ? formatMoney(convertBaseMinorToMarket(minor, market), market.currency, market.locale)
+        : formatMoney(minor, currency),
+  };
 }
 
 function readMarketCache() {
