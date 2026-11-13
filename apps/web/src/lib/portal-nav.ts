@@ -38,6 +38,7 @@ export const adminNav = [
   { group: "Operations", label: "Push campaigns", href: "/admin/push-campaigns" },
   { group: "Operations", label: "Newsletter", href: "/admin/newsletter" },
   { group: "Operations", label: "Audit logs", href: "/admin/audit-logs" },
+  { group: "Operations", label: "API Monitor & Health", href: "/admin/api-monitor" },
   { group: "Operations", label: "Settings", href: "/admin/settings/general" },
   { group: "Operations", label: "Tax & GST settings", href: "/admin/settings/tax-gst" },
   { group: "Operations", label: "SEO & Analytics", href: "/admin/settings/seo" },

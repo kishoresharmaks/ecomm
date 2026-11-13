@@ -80,6 +80,8 @@ type AdminNavItem = (typeof adminNav)[number];
 type AdminNavGroup = { name: string; items: AdminNavItem[] };
 
 const iconByHref: Array<[string, typeof LayoutDashboard]> = [
+  ["/admin/api-monitor", Activity],
+  ["/admin/api-status", Activity],
   ["/admin/settings", Settings],
   ["/admin/audit-logs", ReceiptText],
   ["/admin/storage", Database],
