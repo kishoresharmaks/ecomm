@@ -3,6 +3,7 @@ import {
   API_ENDPOINTS_REGISTRY,
   buildCurlCommand,
   computeTelemetryStats,
+  formatResponseBodyPreview,
   type EndpointProbeResult,
 } from "./admin-api-monitor-registry";
 
@@ -66,6 +67,17 @@ describe("Admin API Monitor Endpoint Registry", () => {
     }
   });
 
+  it("uses the protected admin location coverage route", () => {
+    expect(API_ENDPOINTS_REGISTRY.find((endpoint) => endpoint.id === "locations-coverage")?.path).toBe(
+      "/api/admin/locations/coverage",
+    );
+  });
+
+  it("keeps telemetry previews bounded without changing small JSON payloads", () => {
+    expect(formatResponseBodyPreview('{"ok":true}')).toBe('{\n  "ok": true\n}');
+    expect(formatResponseBodyPreview("x".repeat(9 * 1024))).toContain("response preview truncated");
+  });
+
   it("builds a complete cURL command with optional bearer token", () => {
     const testEp = API_ENDPOINTS_REGISTRY[0]!;
     const curlNoToken = buildCurlCommand("https://api.1handindia.com", testEp, null, false);
@@ -121,5 +133,25 @@ describe("Admin API Monitor Endpoint Registry", () => {
     expect(stats.minLatency).toBe(50);
     expect(stats.maxLatency).toBe(300);
     expect(stats.healthScore).toBe(67); // 2/3 = 66.6 -> 67%
+  });
+
+  it("excludes skipped protected probes from health scoring", () => {
+    const stats = computeTelemetryStats({
+      protected: {
+        status: "SKIPPED",
+        statusCode: null,
+        statusText: "Authentication required",
+        latencyMs: null,
+        payloadSizeBytes: null,
+        responseHeaders: {},
+        responseBodyPreview: null,
+        checkedAt: "10:00:00 AM",
+        errorMessage: null,
+      },
+    });
+
+    expect(stats.totalChecked).toBe(0);
+    expect(stats.skipped).toBe(1);
+    expect(stats.healthScore).toBe(100);
   });
 });

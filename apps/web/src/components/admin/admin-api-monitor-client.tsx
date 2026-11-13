@@ -21,13 +21,14 @@ import {
   Zap,
 } from "lucide-react";
 import { Button, cn } from "@indihub/ui";
-import { apiBaseUrl } from "@/lib/api";
+import { apiBaseUrl, buildAuthHeaders } from "@/lib/api";
 import { useAdminAuth } from "./admin-auth-context";
 import {
   API_ENDPOINTS_REGISTRY,
   GROUP_OPTIONS,
   buildCurlCommand,
   computeTelemetryStats,
+  formatResponseBodyPreview,
   type ApiGroup,
   type EndpointDefinition,
   type EndpointProbeResult,
@@ -73,6 +74,22 @@ export function AdminApiMonitorClient() {
       const fullUrl = `${apiBaseUrl.replace(/\/$/, "")}${endpoint.path}`;
       const token = auth.token;
 
+      if (endpoint.authRequired && !auth.isAuthenticated) {
+        const result: EndpointProbeResult = {
+          status: "SKIPPED",
+          statusCode: null,
+          statusText: "Authentication required",
+          latencyMs: null,
+          payloadSizeBytes: null,
+          responseHeaders: {},
+          responseBodyPreview: null,
+          checkedAt: new Date().toLocaleTimeString(),
+          errorMessage: "Sign in with an administrator session to probe this protected endpoint.",
+        };
+        setResults((prev) => ({ ...prev, [endpoint.id]: result }));
+        return result;
+      }
+
       setResults((prev) => ({
         ...prev,
         [endpoint.id]: {
@@ -95,7 +112,7 @@ export function AdminApiMonitorClient() {
       };
 
       if (useToken && token) {
-        headers["Authorization"] = `Bearer ${token}`;
+        Object.assign(headers, await buildAuthHeaders({ bearerToken: token }));
       }
 
       const startTime = performance.now();
@@ -115,13 +132,7 @@ export function AdminApiMonitorClient() {
         const rawText = await response.text();
         const payloadSize = new Blob([rawText]).size;
 
-        let preview: string | null = null;
-        try {
-          const parsed = JSON.parse(rawText);
-          preview = JSON.stringify(parsed, null, 2);
-        } catch {
-          preview = rawText.slice(0, 1000);
-        }
+        const preview = formatResponseBodyPreview(rawText);
 
         const isExpected = endpoint.expectedStatus.includes(response.status);
         let status: "SUCCESS" | "WARNING" | "ERROR" = "SUCCESS";
@@ -168,7 +179,7 @@ export function AdminApiMonitorClient() {
         return result;
       }
     },
-    [auth.token],
+    [auth.isAuthenticated, auth.token],
   );
 
   // Benchmarking / Batch ping
@@ -238,6 +249,7 @@ export function AdminApiMonitorClient() {
         const res = results[ep.id];
         if (statusFilter === "UNCHECKED" && (!res || res.status === "IDLE")) return true;
         if (statusFilter === "SUCCESS" && res?.status === "SUCCESS") return true;
+        if (statusFilter === "UNCHECKED" && res?.status === "SKIPPED") return true;
         if (statusFilter === "WARNING" && res?.status === "WARNING") return true;
         if (statusFilter === "ERROR" && res?.status === "ERROR") return true;
         return false;
@@ -638,6 +650,14 @@ export function AdminApiMonitorClient() {
                       <td className="py-3 px-4 text-center">
                         {result.status === "PENDING" && (
                           <RefreshCw className="h-4 w-4 mx-auto animate-spin text-[#ED3500]" />
+                        )}
+                        {result.status === "SKIPPED" && (
+                          <span
+                            title={result.errorMessage ?? "Authentication required"}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-gray-200 bg-gray-50 text-[10px] font-bold text-gray-500"
+                          >
+                            —
+                          </span>
                         )}
                         {result.status === "SUCCESS" && (
                           <span

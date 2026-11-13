@@ -22,7 +22,7 @@ export type EndpointDefinition = {
 };
 
 export type EndpointProbeResult = {
-  status: "IDLE" | "PENDING" | "SUCCESS" | "WARNING" | "ERROR";
+  status: "IDLE" | "PENDING" | "SKIPPED" | "SUCCESS" | "WARNING" | "ERROR";
   statusCode: number | null;
   statusText: string | null;
   latencyMs: number | null;
@@ -32,6 +32,21 @@ export type EndpointProbeResult = {
   checkedAt: string | null;
   errorMessage: string | null;
 };
+
+const responsePreviewLimitBytes = 8 * 1024;
+
+export function formatResponseBodyPreview(rawText: string) {
+  const payloadSizeBytes = new Blob([rawText]).size;
+  if (payloadSizeBytes > responsePreviewLimitBytes) {
+    return `${rawText.slice(0, responsePreviewLimitBytes)}\n… response preview truncated (${payloadSizeBytes} bytes total)`;
+  }
+
+  try {
+    return JSON.stringify(JSON.parse(rawText), null, 2);
+  } catch {
+    return rawText;
+  }
+}
 
 export const API_ENDPOINTS_REGISTRY: EndpointDefinition[] = [
   // 1. Core & Health
@@ -187,7 +202,7 @@ export const API_ENDPOINTS_REGISTRY: EndpointDefinition[] = [
     name: "Location Coverage Status",
     group: "SEARCH_LOCATIONS",
     groupLabel: "Search & Locations",
-    path: "/api/locations/coverage",
+    path: "/api/admin/locations/coverage",
     method: "GET",
     authRequired: true,
     description: "Pincode coverage distribution, regional hubs, and location import runs.",
@@ -408,7 +423,10 @@ export function buildCurlCommand(
 }
 
 export function computeTelemetryStats(results: Record<string, EndpointProbeResult>) {
-  const checked = Object.values(results).filter((r) => r.status !== "IDLE" && r.status !== "PENDING");
+  const skipped = Object.values(results).filter((r) => r.status === "SKIPPED").length;
+  const checked = Object.values(results).filter(
+    (r) => r.status !== "IDLE" && r.status !== "PENDING" && r.status !== "SKIPPED",
+  );
   const totalChecked = checked.length;
   const successful = checked.filter((r) => r.status === "SUCCESS").length;
   const warnings = checked.filter((r) => r.status === "WARNING").length;
@@ -429,6 +447,7 @@ export function computeTelemetryStats(results: Record<string, EndpointProbeResul
   return {
     total: API_ENDPOINTS_REGISTRY.length,
     totalChecked,
+    skipped,
     successful,
     warnings,
     errors,
