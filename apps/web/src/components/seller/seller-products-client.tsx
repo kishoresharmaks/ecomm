@@ -597,12 +597,18 @@ export function SellerProductsClient({
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="text-sm font-black text-[#1F2933]">{variantRowsLabel}</p>
-                      <p className="mt-1 text-xs font-semibold leading-5 text-[#667085]">Price and stock are saved per variant for checkout accuracy.</p>
+                      <p className="mt-1 text-xs font-semibold leading-5 text-[#667085]">
+                        {variantFields.length > 0
+                          ? "Price and stock are saved per variant for checkout accuracy."
+                          : "Price and stock details for this listing."}
+                      </p>
                     </div>
-                    <Button type="button" variant="outline" size="sm" onClick={() => setDraftVariants((current) => [...current, emptyDraftVariant()])}>
-                      <Plus className="h-4 w-4" aria-hidden="true" />
-                      Add variant
-                    </Button>
+                    {variantFields.length > 0 ? (
+                      <Button type="button" variant="outline" size="sm" onClick={() => setDraftVariants((current) => [...current, emptyDraftVariant()])}>
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        Add variant
+                      </Button>
+                    ) : null}
                   </div>
                   <div className="grid gap-3">
                     {draftVariants.map((row, index) => (
@@ -1667,7 +1673,12 @@ function DynamicAttributeInput({
   name: string;
   defaultValue: string;
 }) {
+  const [val, setVal] = useState(defaultValue);
   const help = field.helpText || field.placeholder;
+  const isColorField =
+    field.fieldKey.toLowerCase() === "color" ||
+    field.label.toLowerCase() === "colour" ||
+    field.label.toLowerCase() === "color";
 
   if (field.fieldType === "TEXTAREA") {
     const placeholderProps = field.placeholder ? { placeholder: field.placeholder } : {};
@@ -1703,6 +1714,84 @@ function DynamicAttributeInput({
           <option value="true">Yes</option>
           <option value="false">No</option>
         </SellerSelect>
+        {help ? <p className="text-xs font-semibold text-[#667085]">{help}</p> : null}
+      </div>
+    );
+  }
+
+  if (field.fieldType === "MULTI_SELECT" && field.options && field.options.length > 0) {
+    const selectedList = val
+      ? val
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+    const toggleOption = (option: string) => {
+      let next: string[];
+      if (selectedList.includes(option)) {
+        next = selectedList.filter((item) => item !== option);
+      } else {
+        next = [...selectedList, option];
+      }
+      setVal(next.join(", "));
+    };
+
+    return (
+      <div className="space-y-1.5 md:col-span-2">
+        <label className="block text-xs font-bold text-[#1F2933]">
+          {field.label} {field.isRequired ? <span className="text-[#ED3500]">*</span> : null}
+        </label>
+        <input type="hidden" name={name} value={val} />
+        <div className="flex flex-wrap gap-1.5">
+          {field.options.map((option) => {
+            const isSelected = selectedList.includes(option);
+            return (
+              <button
+                key={option}
+                type="button"
+                onClick={() => toggleOption(option)}
+                className={cn(
+                  "rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+                  isSelected
+                    ? "bg-[#ED3500] text-white"
+                    : "bg-[#F0F4F8] text-[#334155] hover:bg-[#E2E8F0]",
+                )}
+              >
+                {isSelected ? "✓ " : ""}{option}
+              </button>
+            );
+          })}
+        </div>
+        {help ? <p className="text-xs font-semibold text-[#667085]">{help}</p> : null}
+      </div>
+    );
+  }
+
+  if (isColorField) {
+    const hexColor = val.startsWith("#") && val.length === 7 ? val : "#163B5C";
+    return (
+      <div className="space-y-1">
+        <label className="block text-xs font-bold text-[#1F2933]">
+          {field.label} {field.isRequired ? <span className="text-[#ED3500]">*</span> : null}
+        </label>
+        <div className="flex items-center gap-2">
+          <input
+            type="color"
+            value={hexColor}
+            onChange={(e) => setVal(e.target.value)}
+            className="h-10 w-11 cursor-pointer rounded border border-[#D9E2EA] p-0.5 bg-white"
+            title="Pick a color swatch"
+          />
+          <input
+            type="text"
+            name={name}
+            value={val}
+            onChange={(e) => setVal(e.target.value)}
+            placeholder={field.placeholder ?? "e.g. Navy Blue, Jet Black, #163B5C"}
+            required={field.isRequired}
+            className="block w-full rounded-md border border-[#D9E2EA] bg-white px-3 py-2 text-sm text-[#1F2933] shadow-sm focus:border-[#ED3500] focus:outline-none focus:ring-1 focus:ring-[#ED3500]"
+          />
+        </div>
         {help ? <p className="text-xs font-semibold text-[#667085]">{help}</p> : null}
       </div>
     );

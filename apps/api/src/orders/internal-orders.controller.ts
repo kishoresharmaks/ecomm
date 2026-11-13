@@ -1,5 +1,7 @@
 import { Body, Controller, Headers, Inject, Post, UnauthorizedException } from "@nestjs/common";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { ApiTags, ApiOperation } from "@nestjs/swagger";
+import { Public } from "../auth/decorators/public.decorator";
 import { OrdersService } from "./orders.service";
 
 type InternalBatchAssignDto = {
@@ -7,6 +9,7 @@ type InternalBatchAssignDto = {
   shipmentIds?: string[];
 };
 
+@Public()
 @ApiTags("Internal Operations")
 @Controller("internal/delivery")
 export class InternalOrdersController {
@@ -15,10 +18,17 @@ export class InternalOrdersController {
   @ApiOperation({ summary: "Batch assign delivery partners to grouped orders" })
   @Post("batch-assign")
   async batchAssign(
-    @Headers("x-internal-secret") secret: string,
+    @Headers("x-internal-secret") secret: string | undefined,
     @Body() dto: InternalBatchAssignDto
   ) {
-    if (!process.env.INTERNAL_API_SECRET || secret !== process.env.INTERNAL_API_SECRET) {
+    const expectedSecret = process.env.INTERNAL_API_SECRET;
+    if (!expectedSecret || !secret) {
+      throw new UnauthorizedException("Invalid internal secret");
+    }
+
+    const secretHash = createHash("sha256").update(secret).digest();
+    const expectedHash = createHash("sha256").update(expectedSecret).digest();
+    if (!timingSafeEqual(secretHash, expectedHash)) {
       throw new UnauthorizedException("Invalid internal secret");
     }
 

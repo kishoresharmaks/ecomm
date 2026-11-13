@@ -33,6 +33,8 @@
     "db:seed": "tsx prisma/seed.ts --mode schema",
     "db:seed:system": "tsx prisma/seed.ts --mode system",
     "db:seed:bootstrap": "tsx prisma/seed.ts --mode bootstrap",
+    "db:seed:templates-and-categories": "tsx scripts/seed/seed-product-templates-and-categories.ts",
+    "db:seed:templates-and-categories:dry": "tsx scripts/seed/seed-product-templates-and-categories.ts --dry-run",
     "db:seed:demo-services": "tsx scripts/services/seed-demo-services.ts",
     "locations:import": "tsx scripts/locations/import-locations.ts --mode import",
     "locations:refresh": "tsx scripts/locations/import-locations.ts --mode refresh",
