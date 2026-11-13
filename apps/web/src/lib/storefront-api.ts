@@ -43,6 +43,10 @@ export type ReturnPolicySettings = {
   returnWindowDays: number;
   replacementWindowDays: number;
 };
+export type StorefrontPdpTheme = "V1" | "V2";
+export type StorefrontThemeSettings = {
+  pdpTheme: StorefrontPdpTheme;
+};
 export type ProductTemplateFieldType =
   | "TEXT"
   | "TEXTAREA"
@@ -1156,6 +1160,10 @@ export function listCategories() {
 
 export function getReturnPolicySettings() {
   return indihubFetch<ReturnPolicySettings>("/api/settings/returns");
+}
+
+export function getThemeSettings() {
+  return indihubFetch<StorefrontThemeSettings>("/api/settings/theme");
 }
 
 export function searchHsnMaster({

@@ -90,6 +90,7 @@ import { DeliveryPartnerPayoutSettings } from "@/components/admin/settings/deliv
 import { MaintenanceSettingsPanel } from "@/components/admin/settings/maintenance-settings";
 import { MapRoutingSettings } from "@/components/admin/settings/map-routing-settings";
 import { ProductApprovalSettings } from "@/components/admin/settings/product-approval-settings";
+import { StorefrontThemeSettings } from "@/components/admin/settings/storefront-theme-settings";
 import { ReturnPolicySettings } from "@/components/admin/settings/return-policy-settings";
 import { SellerPayoutSettings } from "@/components/admin/settings/seller-payout-settings";
 import { readBooleanSettingValue } from "@/components/admin/settings/setting-value-utils";
@@ -6939,6 +6940,11 @@ export function AdminSettingsPageClient() {
             key: "support-chat",
             label: "Support chat",
             panel: <ChatSupportSettings settings={settings} />,
+          },
+          {
+            key: "storefront-theme",
+            label: "Storefront theme",
+            panel: <StorefrontThemeSettings settings={settings} />,
           },
           {
             key: "catalogue-rules",

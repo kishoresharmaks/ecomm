@@ -184,4 +184,11 @@ export class PublicSettingsController {
   getReturnPolicySettings() {
     return this.settingsService.getReturnPolicySettings();
   }
+
+  @Get("theme")
+  @Header("Cache-Control", "public, max-age=30, stale-while-revalidate=60")
+  @ApiOperation({ summary: "Read public storefront theme settings." })
+  getThemeSettings() {
+    return this.settingsService.getThemeSettings();
+  }
 }

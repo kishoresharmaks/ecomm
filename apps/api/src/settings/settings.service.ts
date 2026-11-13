@@ -54,6 +54,7 @@ import {
   returnPolicySettingGroup,
   returnPolicySettingKeys,
 } from "./return-policy-settings";
+import { readStorefrontThemeSettings } from "./storefront-theme-settings";
 
 const DEFAULT_EMAIL_SETTING_ID = "00000000-0000-0000-0000-000000000001";
 const sensitiveSettingPatterns = [/secret/i, /key_secret/i, /api_key/i, /password/i, /token/i];
@@ -333,6 +334,10 @@ export class SettingsService {
     });
 
     return this.seoAnalyticsReadback(settings);
+  }
+
+  async getThemeSettings() {
+    return readStorefrontThemeSettings(this.prisma.client);
   }
 
   async upsertSeoAnalyticsSettings(actor: RequestUser, dto: UpsertSeoAnalyticsSettingsDto) {
