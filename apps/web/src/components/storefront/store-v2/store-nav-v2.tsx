@@ -76,10 +76,10 @@ export function StoreNavV2({
 
   return (
     <nav
-      className="sticky top-[69px] z-20 -mx-4 border-b border-[#E5E7EB] bg-white/95 px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+      className="rounded-2xl border border-[#E5E7EB] bg-white p-1.5 shadow-sm sm:p-2"
       aria-label="Store tabs"
     >
-      <div className="flex space-x-1 overflow-x-auto no-scrollbar py-2 sm:space-x-2">
+      <div className="flex space-x-1 overflow-x-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden sm:space-x-2">
         {tabs
           .filter((t) => t.show)
           .map((tab) => {

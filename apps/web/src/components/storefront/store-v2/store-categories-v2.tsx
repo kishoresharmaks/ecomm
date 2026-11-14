@@ -42,7 +42,7 @@ export function StoreCategoriesV2({
         ) : null}
       </div>
 
-      <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+      <div className="flex gap-2.5 overflow-x-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden pb-1">
         {/* All Categories Chip */}
         <button
           type="button"

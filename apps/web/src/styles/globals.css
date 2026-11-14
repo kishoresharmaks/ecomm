@@ -331,6 +331,19 @@ a {
   }
 }
 
+/* Hide scrollbar for Chrome, Safari, Opera and Edge */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+/* Hide scrollbar for IE, Edge and Firefox */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 @container (min-width: 760px) {
   .seller-service-area-primary-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -103,19 +103,19 @@ export function StoreHeroV2({ store, productCount, onNotice }: StoreHeroV2Props)
       <div className="relative px-5 pb-6 pt-0 sm:px-8 sm:pb-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex items-end gap-4 sm:gap-6">
-            {/* Store Logo */}
-            <div className="relative -mt-14 h-24 w-24 shrink-0 rounded-2xl border-4 border-white bg-white p-1 shadow-[0_12px_32px_rgba(22,59,92,0.12)] sm:-mt-20 sm:h-32 sm:w-32 sm:rounded-[24px] sm:border-[6px] md:-mt-24 md:h-36 md:w-36">
-              <div className="relative h-full w-full overflow-hidden rounded-xl bg-[#FFF8F5] sm:rounded-[18px]">
+            {/* Store Logo — Centered, Focused, and Auto-Fitted */}
+            <div className="relative -mt-14 h-24 w-24 shrink-0 rounded-2xl border-4 border-white bg-white shadow-[0_14px_36px_rgba(22,59,92,0.14)] sm:-mt-20 sm:h-32 sm:w-32 sm:rounded-[24px] sm:border-[6px] md:-mt-24 md:h-36 md:w-36">
+              <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-xl bg-white sm:rounded-[18px]">
                 <StorefrontImage
                   src={logoUrl}
                   alt="Store logo"
                   sizes="(max-width: 640px) 96px, (max-width: 768px) 128px, 144px"
-                  className="object-contain p-2"
+                  className="h-full w-full object-cover object-center scale-[1.2] sm:scale-[1.3] transition duration-300"
                   fallbackLabel={ownerDisplayName.slice(0, 2).toUpperCase()}
                 />
               </div>
               <span
-                className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-[#ED3500] text-white shadow-md sm:h-8 sm:w-8"
+                className="absolute -bottom-1 -right-1 z-10 grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-[#ED3500] text-white shadow-md sm:h-8 sm:w-8"
                 title="Verified Seller"
                 aria-label="Verified Seller"
               >
