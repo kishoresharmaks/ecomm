@@ -148,12 +148,21 @@ export function capturePostHogEvent(
   }
 }
 
+// A form check that the customer sees and can fix. It is not a bug, so it does
+// not go to error tracking.
+export class CheckoutValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CheckoutValidationError";
+  }
+}
+
 export function isUserFacingAuthOrValidationError(error: unknown): boolean {
   if (!error) {
     return false;
   }
 
-  if (isAbortError(error) || isNetworkError(error)) {
+  if (error instanceof CheckoutValidationError || isAbortError(error) || isNetworkError(error)) {
     return true;
   }
 

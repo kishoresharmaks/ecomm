@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CaptureResult } from "posthog-js";
 import {
+  CheckoutValidationError,
   capturePostHogEvent,
   capturePostHogException,
   dropStacklessNonErrorExceptions,
@@ -67,6 +68,13 @@ describe("posthog-client helper", () => {
     expect(isUserFacingAuthOrValidationError(new Error("Your sign-in session expired. Please refresh your session or sign in again."))).toBe(true);
 
     expect(isUserFacingAuthOrValidationError(new Error("TypeError: Cannot read properties of undefined"))).toBe(false);
+  });
+
+  it("filters out checkout form validation errors from exception tracking", () => {
+    expect(isUserFacingAuthOrValidationError(new CheckoutValidationError("Complete delivery address is required."))).toBe(true);
+    expect(isUserFacingAuthOrValidationError(new CheckoutValidationError("Enter a valid GSTIN."))).toBe(true);
+
+    expect(isUserFacingAuthOrValidationError(new Error("Complete delivery address is required."))).toBe(false);
   });
 
   it("safely handles capture and identify calls in non-browser environments without errors", () => {
