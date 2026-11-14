@@ -313,6 +313,23 @@ enum SellerTaxRegistrationStatus {
   COMPOSITION
 }
 
+enum GstVerificationStatus {
+  VERIFIED
+  FLAGGED_FOR_REVIEW
+  SUSPENDED
+  CANCELLED
+  EXPIRED
+}
+
+enum GstTriggerType {
+  ONBOARDING_INITIAL
+  SELLER_MANUAL_RETRY
+  STORE_PROFILE_UPDATE
+  SCHEDULED_LIFECYCLE_WORKER
+  PRE_PAYOUT_VERIFICATION
+  ADMIN_MANUAL_TRIGGER
+}
+
 enum ProductTaxClassification {
   TAXABLE
   NIL_RATED
@@ -1968,6 +1985,8 @@ model Seller {
   b2bWarehouseTasks            B2BWarehouseTask[]
   b2bPackages                  B2BPackage[]
   b2bShipments                 B2BShipment[]
+  gstVerification              SellerGstVerification?
+  gstVerificationHistories     SellerGstVerificationHistory[]
 
   @@index([approvalStatus])
   @@index([sellerType])
@@ -2176,6 +2195,62 @@ model SellerDocument {
   @@unique([sellerId, documentType])
   @@index([status])
   @@map("seller_documents")
+}
+
+model SellerGstVerification {
+  id                    String                      @id @default(uuid()) @db.Uuid
+  sellerId              String                      @unique @map("seller_id") @db.Uuid
+  gstin                 String                      @map("gstin")
+  panNumber             String                      @map("pan_number")
+  legalName             String                      @map("legal_name")
+  tradeName             String?                     @map("trade_name")
+  constitution          String?                     @map("constitution")
+  businessType          SellerBusinessType?         @map("business_type")
+  taxRegistrationStatus SellerTaxRegistrationStatus @map("tax_registration_status")
+  gstinStatus           String                      @map("gstin_status")
+  einvoiceEnabled       Boolean                     @default(false) @map("einvoice_enabled")
+  verifiedAt            DateTime                    @default(now()) @map("verified_at")
+  expiresAt             DateTime?                   @map("expires_at")
+  lastReverifiedAt      DateTime?                   @map("last_reverified_at")
+  status                GstVerificationStatus       @default(VERIFIED) @map("status")
+  latestAttemptId       String?                     @map("latest_attempt_id") @db.Uuid
+  createdAt             DateTime                    @default(now()) @map("created_at")
+  updatedAt             DateTime                    @updatedAt @map("updated_at")
+
+  seller                Seller                      @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  history               SellerGstVerificationHistory[]
+
+  @@index([gstin])
+  @@index([panNumber])
+  @@index([status, expiresAt])
+  @@map("seller_gst_verifications")
+}
+
+model SellerGstVerificationHistory {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  verificationId        String?                @map("verification_id") @db.Uuid
+  sellerId              String?                @map("seller_id") @db.Uuid
+  idempotencyKey        String                 @unique @map("idempotency_key")
+  triggerType           GstTriggerType         @map("trigger_type")
+  provider              String                 @default("BULKPE")
+  providerReference     String                 @map("provider_reference")
+  gstinQueried          String                 @map("gstin_queried")
+  panQueried            String?                @map("pan_queried")
+  statusReturned        String                 @map("status_returned")
+  isSuccess             Boolean                @map("is_success")
+  rawResponseSnapshot   Json                   @map("raw_response_snapshot")
+  discrepancyNotes      String?                @map("discrepancy_notes")
+  actorUserId           String?                @map("actor_user_id") @db.Uuid
+  ipAddress             String?                @map("ip_address")
+  createdAt             DateTime               @default(now()) @map("created_at")
+
+  verification          SellerGstVerification? @relation(fields: [verificationId], references: [id], onDelete: SetNull)
+  seller                Seller?                @relation(fields: [sellerId], references: [id], onDelete: SetNull)
+
+  @@index([verificationId, createdAt])
+  @@index([sellerId, createdAt])
+  @@index([gstinQueried, createdAt])
+  @@map("seller_gst_verification_histories")
 }
 
 model PrivateUpload {

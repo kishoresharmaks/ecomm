@@ -92,6 +92,7 @@ export class AdminSellersService {
           profile: true,
           addresses: true,
           documents: true,
+          gstVerification: true,
           subscriptionPlan: true,
           subscriptions: {
             where: { isCurrent: true },
@@ -226,6 +227,7 @@ export class AdminSellersService {
           profile: true,
           addresses: true,
           documents: true,
+          gstVerification: true,
           subscriptionPlan: true,
         },
       });
@@ -382,6 +384,7 @@ export class AdminSellersService {
           profile: true,
           addresses: true,
           documents: true,
+          gstVerification: true,
           subscriptionPlan: true,
         },
       });
@@ -525,6 +528,11 @@ export class AdminSellersService {
           take: 1,
         },
         documents: true,
+        gstVerification: true,
+        gstVerificationHistory: {
+          orderBy: { createdAt: "desc" },
+          take: 10,
+        },
         products: {
           include: {
             category: true,

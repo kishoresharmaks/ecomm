@@ -78,6 +78,13 @@ export const serverEnvSchema = z.object({
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   SENTRY_DSN: z.string().optional(),
+  BULKPE_API_BASE_URL: z.string().url().default("https://api.bulkpe.in/client"),
+  BULKPE_AUTH_TOKEN: z.string().optional(),
+  BULKPE_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
+  BULKPE_DAILY_LOOKUP_LIMIT: z.coerce.number().int().positive().default(200),
+  GST_REVERIFY_INTERVAL_DAYS: z.coerce.number().int().positive().default(90),
+  GST_SUSPENSION_GRACE_DAYS: z.coerce.number().int().positive().default(14),
+  ENABLE_AUTOMATED_GST_VERIFICATION: z.enum(["true", "false", "1", "0", "yes", "no"]).default("true"),
 });
 
 export const publicWebEnvSchema = z.object({

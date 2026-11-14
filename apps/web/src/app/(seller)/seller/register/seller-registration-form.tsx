@@ -5,8 +5,12 @@ import { type ChangeEvent, FormEvent, type ReactNode, useEffect, useMemo, useRef
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Description, Dialog, DialogBackdrop, DialogPanel, DialogTitle } from "@headlessui/react";
 import {
+  AlertCircle,
+  ArrowLeft,
   ArrowRight,
+  Building2,
   Check,
+  CheckCircle,
   CheckCircle2,
   Circle,
   CircleDot,
@@ -14,8 +18,10 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  Lock,
   LogIn,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Store,
@@ -24,7 +30,7 @@ import {
 } from "lucide-react";
 import { Button, SectionHeading, StatusBadge } from "@indihub/ui";
 import { useCustomerAuth } from "@/components/auth/indihub-auth-context";
-import { LocationFields } from "@/components/locations/location-fields";
+import { LocationFields, type AddressLocationValue } from "@/components/locations/location-fields";
 import { MapLocationPicker } from "@/components/maps/map-location-picker";
 import { IndihubApiError, userFacingApiErrorMessage, type IndihubAuthHeaders } from "@/lib/api";
 import {
@@ -38,11 +44,15 @@ import {
   listSellerSubscriptionPlans,
   onboardSeller,
   updateSellerCapabilities,
+  verifySellerGstin,
+  discoverGstFromPan,
   type SellerBusinessType,
   type SellerCapability,
   type SellerOnboardingPayload,
   type SellerTaxRegistrationStatus,
   type SellerSubscriptionPlan,
+  type VerifiedGstDetails,
+  type PanDiscoveryDetails,
 } from "@/lib/seller-api";
 import { listSellerServices } from "@/lib/service-marketplace-api";
 import { formatMoney } from "@/lib/storefront-api";
@@ -61,12 +71,12 @@ const sellerTypes = [
 ] as const;
 
 const businessTypes: Array<{ value: SellerBusinessType; label: string }> = [
-  { value: "INDIVIDUAL", label: "Individual" },
-  { value: "PROPRIETORSHIP", label: "Proprietorship" },
+  { value: "INDIVIDUAL", label: "Individual / Proprietorship" },
+  { value: "PROPRIETORSHIP", label: "Sole Proprietorship" },
   { value: "PARTNERSHIP", label: "Partnership" },
-  { value: "LLP", label: "LLP" },
-  { value: "PRIVATE_LIMITED", label: "Private limited" },
-  { value: "PUBLIC_LIMITED", label: "Public limited" },
+  { value: "LLP", label: "Limited Liability Partnership (LLP)" },
+  { value: "PRIVATE_LIMITED", label: "Private Limited Company" },
+  { value: "PUBLIC_LIMITED", label: "Public Limited Company" },
   { value: "OTHER", label: "Other" },
 ];
 
@@ -118,18 +128,29 @@ const verificationDocuments: Array<{
 function sellerDocumentIsRequired(
   document: (typeof verificationDocuments)[number],
   taxRegistrationStatus: SellerTaxRegistrationStatus,
+  isGstWaived = false,
 ) {
-  return (
-    document.required ||
-    (document.type === "GST_CERTIFICATE" &&
-      taxRegistrationStatus !== "NOT_REGISTERED")
-  );
+  if (document.type === "GST_CERTIFICATE") {
+    if (isGstWaived || taxRegistrationStatus === "NOT_REGISTERED") {
+      return false;
+    }
+    return true;
+  }
+  return document.required;
 }
 
 type SubmitState =
   | { status: "idle" }
   | { status: "success"; message: string }
   | { status: "error"; message: string };
+
+const wizardSteps = [
+  { step: 1 as const, title: "Tax & GST", subtitle: "Identity & status" },
+  { step: 2 as const, title: "Store Profile", subtitle: "Store details" },
+  { step: 3 as const, title: "Address", subtitle: "Pickup & coverage" },
+  { step: 4 as const, title: "Documents", subtitle: "KYC & proofs" },
+  { step: 5 as const, title: "Review & Plan", subtitle: "Confirm & submit" },
+];
 
 export function SellerRegistrationForm({ 
   initialMode, 
@@ -147,6 +168,52 @@ export function SellerRegistrationForm({
   const [documents, setDocuments] = useState<SellerDocumentUploadResult[]>([]);
   const [selectedTaxRegistrationStatus, setSelectedTaxRegistrationStatus] =
     useState<SellerTaxRegistrationStatus>("NOT_REGISTERED");
+  
+  // Wizard Navigation
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [stepError, setStepError] = useState<string | null>(null);
+
+  // Step 1: GST & Tax Gate State
+  const [gstChoice, setGstChoice] = useState<"YES" | "NO" | null>(null);
+  const [gstinInput, setGstinInput] = useState("");
+  const [isVerifyingGst, setIsVerifyingGst] = useState(false);
+  const [verifiedGstDetails, setVerifiedGstDetails] = useState<VerifiedGstDetails | null>(null);
+  const [gstVerificationError, setGstVerificationError] = useState<string | null>(null);
+  const [manualGstFallback, setManualGstFallback] = useState(false);
+  const [isGstWaived, setIsGstWaived] = useState(false);
+
+  // Form Fields State (shared across steps)
+  const [businessLegalName, setBusinessLegalName] = useState("");
+  const [panNumber, setPanNumber] = useState("");
+  const [businessType, setBusinessType] = useState<SellerBusinessType | "">("");
+
+  // PAN Discovery Modal State
+  const [panDiscoveryOpen, setPanDiscoveryOpen] = useState(false);
+  const [panDiscoveryInput, setPanDiscoveryInput] = useState("");
+  const [isDiscoveringPan, setIsDiscoveringPan] = useState(false);
+  const [panDiscoveryResult, setPanDiscoveryResult] = useState<PanDiscoveryDetails | null>(null);
+  const [panDiscoveryError, setPanDiscoveryError] = useState<string | null>(null);
+
+  // Step 2: Store Profile State
+  const [storeName, setStoreName] = useState("");
+  const [sellerType, setSellerType] = useState<SellerOnboardingPayload["sellerType"]>("MARKETPLACE_SELLER");
+  const [businessDescription, setBusinessDescription] = useState("");
+  const currentName = useMemo(() => auth.userProfile?.fullName ?? "", [auth.userProfile?.fullName]);
+  const currentPhone = normalizeIndianPhone(auth.userProfile?.phone);
+  const [contactName, setContactName] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+
+  // Step 3: Address State
+  const [addressLine1, setAddressLine1] = useState("");
+  const [addressLine2, setAddressLine2] = useState("");
+  const [gstAddressSnapshot, setGstAddressSnapshot] = useState<{
+    line1?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+  } | null>(null);
+
+  // Consent & Policies State
   const [consentOpen, setConsentOpen] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
@@ -155,6 +222,18 @@ export function SellerRegistrationForm({
   const [privacyRead, setPrivacyRead] = useState(false);
   const [sellerPolicyRead, setSellerPolicyRead] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    if (currentName && !contactName) {
+      setContactName(currentName);
+    }
+  }, [currentName, contactName]);
+
+  useEffect(() => {
+    if (currentPhone && !contactPhone) {
+      setContactPhone(currentPhone);
+    }
+  }, [currentPhone, contactPhone]);
 
   const sellerQuery = useQuery({
     queryKey: ["seller-onboarding-profile", auth.authKey],
@@ -223,8 +302,6 @@ export function SellerRegistrationForm({
   });
 
   const currentEmail = auth.userProfile?.email;
-  const currentName = useMemo(() => auth.userProfile?.fullName ?? "", [auth.userProfile?.fullName]);
-  const currentPhone = normalizeIndianPhone(auth.userProfile?.phone);
   const existingSeller = sellerQuery.data;
   const existingDocuments = existingSeller?.documents ?? [];
   const selectedDocuments = documents;
@@ -242,8 +319,8 @@ export function SellerRegistrationForm({
     emailVerified: Boolean(currentEmail),
     idVerified,
     signatureVerified,
-    displayNameReady: Boolean(existingSeller?.storeName?.trim()),
-    pickupAddressReady: isPickupAddressReady(existingSeller?.addresses?.[0]),
+    displayNameReady: Boolean(existingSeller?.storeName?.trim() || storeName.trim()),
+    pickupAddressReady: isPickupAddressReady(existingSeller?.addresses?.[0]) || Boolean(addressLine1.trim()),
     productListingCreated,
     serviceListingCreated,
     stockAdded,
@@ -276,6 +353,190 @@ export function SellerRegistrationForm({
     setCommerceMode(requestedMode);
   }, [requestedMode]);
 
+  // GST Verification Handler
+  async function handleVerifyGstin(targetGstin?: string) {
+    const rawGstin = (targetGstin ?? gstinInput).trim().toUpperCase();
+    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(rawGstin)) {
+      setGstVerificationError("Please enter a valid 15-character Indian GSTIN (e.g. 29AAJCC6663M1ZA).");
+      return;
+    }
+
+    setIsVerifyingGst(true);
+    setGstVerificationError(null);
+
+    try {
+      const res = await verifySellerGstin(auth.authHeaders, { gstin: rawGstin });
+      if (res.verified) {
+        setVerifiedGstDetails(res);
+        setIsGstWaived(true);
+        setManualGstFallback(false);
+        setGstinInput(res.gstin || rawGstin);
+
+        if (res.legalName) setBusinessLegalName(res.legalName);
+        if (res.pan) setPanNumber(res.pan);
+        if (res.businessType) setBusinessType(res.businessType);
+        if (res.taxRegistrationStatus) setSelectedTaxRegistrationStatus(res.taxRegistrationStatus);
+
+        if (!storeName.trim() && res.tradeName) {
+          setStoreName(res.tradeName);
+        }
+
+        if (res.address) {
+          setGstAddressSnapshot({
+            line1: res.address.line1,
+            city: res.address.city,
+            state: res.address.state,
+            pincode: res.address.pincode,
+          });
+        }
+      } else {
+        setGstVerificationError(
+          res.message || res.reason || "GST verification failed. Please verify the GSTIN and retry."
+        );
+      }
+    } catch (err) {
+      setGstVerificationError(userFacingApiErrorMessage(err));
+    } finally {
+      setIsVerifyingGst(false);
+    }
+  }
+
+  // PAN Discovery Handler
+  async function handleDiscoverPan() {
+    const rawPan = panDiscoveryInput.trim().toUpperCase();
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(rawPan)) {
+      setPanDiscoveryError("Please enter a valid 10-character Indian PAN (e.g. ABCDE1234F).");
+      return;
+    }
+
+    setIsDiscoveringPan(true);
+    setPanDiscoveryError(null);
+
+    try {
+      const res = await discoverGstFromPan(auth.authHeaders, { pan: rawPan });
+      setPanDiscoveryResult(res);
+      if (!res.verified || !res.gstinList?.length) {
+        setPanDiscoveryError(res.message || "No registered GSTINs found for this PAN.");
+      }
+    } catch (err) {
+      setPanDiscoveryError(userFacingApiErrorMessage(err));
+    } finally {
+      setIsDiscoveringPan(false);
+    }
+  }
+
+  function handleSelectDiscoveredGstin(gstin: string) {
+    setGstinInput(gstin);
+    setPanDiscoveryOpen(false);
+    void handleVerifyGstin(gstin);
+  }
+
+  function copyGstAddressToFields() {
+    if (!gstAddressSnapshot) return;
+    if (gstAddressSnapshot.line1) setAddressLine1(gstAddressSnapshot.line1);
+  }
+
+  // Step Validation & Progression
+  function validateCurrentStep(): boolean {
+    setStepError(null);
+
+    if (currentStep === 1) {
+      if (!gstChoice) {
+        setStepError("Please select whether your business is GST registered or exempt.");
+        return false;
+      }
+      if (gstChoice === "YES") {
+        if (!verifiedGstDetails?.verified && !manualGstFallback) {
+          setStepError("Please verify your GSTIN with the GST portal, or switch to manual fallback.");
+          return false;
+        }
+        if (manualGstFallback) {
+          const raw = gstinInput.trim().toUpperCase();
+          if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(raw)) {
+            setStepError("Please enter a valid 15-character GSTIN.");
+            return false;
+          }
+          if (!businessLegalName.trim()) {
+            setStepError("Please enter your registered business legal name.");
+            return false;
+          }
+        }
+      } else {
+        if (!businessType) {
+          setStepError("Please select your business legal type (e.g. Individual / Sole Proprietorship).");
+          return false;
+        }
+        if (panNumber.trim() && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panNumber.trim().toUpperCase())) {
+          setStepError("Please enter a valid 10-character Indian PAN (e.g. ABCDE1234F).");
+          return false;
+        }
+      }
+      return true;
+    }
+
+    if (currentStep === 2) {
+      if (!storeName.trim() || storeName.trim().length < 2) {
+        setStepError("Please enter a valid store name (at least 2 characters).");
+        return false;
+      }
+      if (!contactName.trim()) {
+        setStepError("Please provide a contact person name.");
+        return false;
+      }
+      if (!contactPhone.trim() || !/^[6-9]\d{9}$/.test(contactPhone.replace(/\D/g, "").slice(-10))) {
+        setStepError("Please enter a valid 10-digit Indian mobile number for store contact.");
+        return false;
+      }
+      return true;
+    }
+
+    if (currentStep === 3) {
+      if (!addressLine1.trim()) {
+        setStepError("Address line 1 is required for pickup and fulfilment.");
+        return false;
+      }
+      return true;
+    }
+
+    if (currentStep === 4) {
+      const missingRequired = verificationDocuments
+        .filter((definition) =>
+          sellerDocumentIsRequired(definition, selectedTaxRegistrationStatus, isGstWaived),
+        )
+        .filter((definition) => !documents.some((document) => document.documentType === definition.type));
+
+      if (missingRequired.length) {
+        setStepError(
+          `Upload the required verification documents before continuing: ${missingRequired
+            .map((definition) => definition.label)
+            .join(", ")}.`,
+        );
+        return false;
+      }
+      return true;
+    }
+
+    return true;
+  }
+
+  function goToNextStep() {
+    if (validateCurrentStep()) {
+      setCurrentStep((prev) => Math.min(5, prev + 1) as 1 | 2 | 3 | 4 | 5);
+      setStepError(null);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    }
+  }
+
+  function goToPreviousStep() {
+    setCurrentStep((prev) => Math.max(1, prev - 1) as 1 | 2 | 3 | 4 | 5);
+    setStepError(null);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setState({ status: "idle" });
@@ -284,18 +545,7 @@ export function SellerRegistrationForm({
       return;
     }
 
-    const missingRequiredDocuments = verificationDocuments
-      .filter((definition) =>
-        sellerDocumentIsRequired(definition, selectedTaxRegistrationStatus),
-      )
-      .filter((definition) => !documents.some((document) => document.documentType === definition.type));
-    if (missingRequiredDocuments.length) {
-      setState({
-        status: "error",
-        message: `Upload the required verification documents before submitting: ${missingRequiredDocuments
-          .map((definition) => definition.label)
-          .join(", ")}.`,
-      });
+    if (!validateCurrentStep()) {
       return;
     }
 
@@ -306,37 +556,44 @@ export function SellerRegistrationForm({
   }
 
   function submitOnboarding(form: FormData) {
-    const line2 = optionalFormValue(form, "line2");
+    const line2 = optionalFormValue(form, "line2") || addressLine2.trim() || undefined;
     const area = optionalFormValue(form, "area");
-    const businessDescription = optionalFormValue(form, "businessDescription");
-    const businessLegalName = optionalFormValue(form, "businessLegalName");
-    const businessType = optionalFormValue(form, "businessType") as SellerBusinessType | undefined;
-    const taxRegistrationStatus = selectedTaxRegistrationStatus;
-    const gstNumber = optionalFormValue(form, "gstNumber")?.toUpperCase();
-    const panNumber = optionalFormValue(form, "panNumber")?.toUpperCase();
-    const subscriptionPlanId = optionalFormValue(form, "subscriptionPlanId");
+    const businessDesc = optionalFormValue(form, "businessDescription") || businessDescription.trim() || undefined;
+    const legalName = optionalFormValue(form, "businessLegalName") || businessLegalName.trim() || undefined;
+    const resolvedType = (optionalFormValue(form, "businessType") || businessType || undefined) as SellerBusinessType | undefined;
+    const taxStatus = selectedTaxRegistrationStatus;
+    const gstNum = gstChoice === "YES" ? (optionalFormValue(form, "gstNumber")?.toUpperCase() || gstinInput.trim().toUpperCase() || undefined) : undefined;
+    const panNum = optionalFormValue(form, "panNumber")?.toUpperCase() || panNumber.trim().toUpperCase() || undefined;
+    const subscriptionPlanId = optionalFormValue(form, "subscriptionPlanId") || selectedPlanId || undefined;
     const coordinates = nullableCoordinatePair(form);
     const locationSource = nullableFormValue(form, "locationSource") as SellerOnboardingPayload["address"]["locationSource"];
     const accuracyMeters = nullableNumberValue(form, "accuracyMeters");
     const locationConfidenceScore = nullableNumberValue(form, "locationConfidenceScore");
 
-    const sellerType =
+    const finalSellerType =
       commerceMode === "SERVICE"
         ? "SERVICE_PROVIDER"
-        : (formValue(form, "sellerType") as SellerOnboardingPayload["sellerType"]);
+        : (formValue(form, "sellerType") as SellerOnboardingPayload["sellerType"]) || sellerType;
+
     onboardingMutation.mutate({
-      sellerType,
+      sellerType: finalSellerType,
       primaryCapability,
       enabledCapabilities: enabledCapabilitiesForMode(commerceMode),
-      storeName: formValue(form, "storeName"),
-      ...(businessLegalName ? { businessLegalName } : {}),
-      ...(businessType ? { businessType } : {}),
-      taxRegistrationStatus,
-      ...(taxRegistrationStatus !== "NOT_REGISTERED" && gstNumber ? { gstNumber } : {}),
-      ...(panNumber ? { panNumber } : {}),
-      contactName: formValue(form, "contactName"),
-      contactPhone: formValue(form, "contactPhone"),
-      ...(businessDescription ? { businessDescription } : {}),
+      storeName: formValue(form, "storeName") || storeName.trim(),
+      ...(legalName ? { businessLegalName: legalName } : {}),
+      ...(resolvedType ? { businessType: resolvedType } : {}),
+      taxRegistrationStatus: taxStatus,
+      ...(taxStatus !== "NOT_REGISTERED" && gstNum ? { gstNumber: gstNum } : {}),
+      ...(panNum ? { panNumber: panNum } : {}),
+      ...(isGstWaived && verifiedGstDetails?.verificationReference
+        ? {
+            gstVerificationReference: verifiedGstDetails.verificationReference,
+            gstVerificationIdempotencyKey: verifiedGstDetails.idempotencyKey,
+          }
+        : {}),
+      contactName: formValue(form, "contactName") || contactName.trim(),
+      contactPhone: formValue(form, "contactPhone") || contactPhone.trim(),
+      ...(businessDesc ? { businessDescription: businessDesc } : {}),
       ...(subscriptionPlanId ? { subscriptionPlanId } : {}),
       ...(documents.length
         ? {
@@ -347,14 +604,14 @@ export function SellerRegistrationForm({
           }
         : {}),
       address: {
-        line1: formValue(form, "line1"),
+        line1: formValue(form, "line1") || addressLine1.trim(),
         ...(line2 ? { line2 } : {}),
         ...(area ? { area } : {}),
         city: formValue(form, "city"),
         state: formValue(form, "state"),
         pincode: formValue(form, "pincode"),
-        country: formValue(form, "country"),
-        countryCode: formValue(form, "countryCode"),
+        country: formValue(form, "country") || "India",
+        countryCode: formValue(form, "countryCode") || "IN",
         stateCode: formValue(form, "stateCode"),
         cityCode: formValue(form, "cityCode"),
         localAreaCode: optionalFormValue(form, "localAreaCode"),
@@ -509,454 +766,940 @@ export function SellerRegistrationForm({
 
   return (
     <>
-    <form ref={formRef} onSubmit={onSubmit} className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px] xl:items-start">
-      <div className="order-2 grid gap-6 xl:order-1">
-        <div className="overflow-hidden rounded-2xl border border-[#F0E4DF] bg-white shadow-sm">
-          <div className="h-1 bg-[#ED3500]" />
-          <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-            <div>
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#FFDDD2] bg-[#FFF4F0] px-3 py-0.5 text-xs font-bold text-[#ED3500]">
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Step 2 of 3 &bull; Store Details & KYC</span>
-              </div>
-              <h1 className="mt-2.5 text-2xl font-black text-[#123A5A]">Build your verified seller profile</h1>
-              <p className="mt-1 max-w-2xl text-sm font-semibold leading-6 text-[#667085]">
-                Complete your business profile, upload required proofs, and configure the store details used for review and fulfilment.
-              </p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2 rounded-xl border border-[#FFDDD2] bg-[#FFF0EC] px-3.5 py-2 text-xs font-bold text-[#9F2600]">
-              <ShieldCheck className="h-4 w-4 text-[#ED3500]" aria-hidden="true" />
-              Reviewed before activation
-            </div>
-          </div>
-        </div>
-
-        <section className="rounded-xl border border-[#E1E6EB] bg-white p-5 shadow-sm sm:p-6">
-          <div className="flex items-start gap-3">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#ED3500] text-sm font-black text-white">
-              1
-            </span>
-            <SectionHeading
-              title="Choose how you sell"
-              description="Your selection personalises the Seller Hub navigation, listings, reports, and operating workflow."
-            />
-          </div>
-          <div className="mt-5 grid gap-3 md:grid-cols-3" role="radiogroup" aria-label="Seller mode">
-            {[
-              {
-                value: "RETAIL" as const,
-                title: "Retail seller",
-                description: "Sell products through catalogue, cart, checkout, delivery, and retail payouts.",
-                label: "Products and orders",
-                icon: Store,
-              },
-              {
-                value: "SERVICE" as const,
-                title: "Service provider",
-                description: "Offer repair, installation, maintenance, consultation, and local/remote services.",
-                label: "Bookings and quotes",
-                icon: Wrench,
-              },
-              {
-                value: "BOTH" as const,
-                title: "Retail + services",
-                description: "Use one business profile for product selling and service bookings together.",
-                label: "Combined profile",
-                icon: Sparkles,
-              },
-            ].map((option) => {
-              const Icon = option.icon;
-              const active = commerceMode === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setCommerceMode(option.value)}
-                  role="radio"
-                  aria-checked={active}
-                  className={`group relative rounded-xl border p-4 text-left outline-none transition focus-visible:ring-2 focus-visible:ring-[#ED3500] focus-visible:ring-offset-2 ${
-                    active
-                      ? "border-[#ED3500] bg-[#FFF7F4] shadow-[0_8px_24px_rgba(237,53,0,0.08)]"
-                      : "border-[#DCE3E8] bg-[#FCFDFE] hover:border-[#ED3500]/50 hover:bg-white"
-                  }`}
-                >
-                  <span className={`absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full border ${active ? "border-[#ED3500] bg-[#ED3500] text-white" : "border-[#B8C3CC] bg-white text-transparent"}`}>
-                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  </span>
-                  <span className="flex items-center gap-3">
-                    <span className={`grid h-10 w-10 place-items-center rounded-lg ${active ? "bg-[#ED3500] text-white" : "bg-[#EEF3F6] text-[#123A5A] group-hover:bg-[#FFF0EC] group-hover:text-[#ED3500]"}`}>
-                      <Icon className="h-5 w-5" aria-hidden="true" />
-                    </span>
-                    <span className="pr-5">
-                      <span className="block text-sm font-black text-[#1F2933]">{option.title}</span>
-                      <span className="mt-1 block text-[10px] font-black uppercase tracking-[0.12em] text-[#667085]">
-                        {option.label}
+      <form ref={formRef} onSubmit={onSubmit} className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
+        <div className="order-2 grid gap-6 xl:order-1">
+          {/* Top Wizard Stepper Navigation */}
+          <div className="overflow-hidden rounded-2xl border border-[#E1E6EB] bg-white shadow-sm">
+            <div className="h-1 bg-[#ED3500]" />
+            <div className="p-4 sm:p-5">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                {wizardSteps.map((s) => {
+                  const isActive = currentStep === s.step;
+                  const isCompleted = s.step < currentStep;
+                  return (
+                    <button
+                      key={s.step}
+                      type="button"
+                      onClick={() => {
+                        if (s.step < currentStep) {
+                          setCurrentStep(s.step);
+                          setStepError(null);
+                        }
+                      }}
+                      disabled={s.step > currentStep}
+                      className={`flex items-center gap-2 rounded-xl p-2.5 text-left transition ${
+                        isActive
+                          ? "bg-[#FFF0EC] ring-1 ring-[#ED3500]"
+                          : isCompleted
+                          ? "bg-[#F3FCF7] text-[#0F8A5F] hover:bg-[#E9F8F0] cursor-pointer"
+                          : "bg-[#F8FAFC] text-[#94A3B8] opacity-60 cursor-not-allowed"
+                      }`}
+                    >
+                      <span
+                        className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-black ${
+                          isActive
+                            ? "bg-[#ED3500] text-white"
+                            : isCompleted
+                            ? "bg-[#0F8A5F] text-white"
+                            : "bg-[#E2E8F0] text-[#64748B]"
+                        }`}
+                      >
+                        {isCompleted ? <Check className="h-4 w-4" /> : s.step}
                       </span>
-                    </span>
-                  </span>
-                  <span className="mt-3 block text-sm leading-6 text-[#667085]">{option.description}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="rounded-xl border border-[#CDEBDD] bg-[#F5FCF8] p-4 sm:p-5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#DDF7E9] text-[#0F8A5F]">
-                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div>
-                <p className="text-sm font-black text-[#1F2933]">Account email verified</p>
-                <p className="mt-1 break-all text-sm font-semibold text-[#526271]">{currentEmail ?? "Signed-in account"}</p>
+                      <div className="min-w-0 flex-1">
+                        <p className={`truncate text-xs font-black leading-tight ${isActive ? "text-[#ED3500]" : isCompleted ? "text-[#0F8A5F]" : "text-[#475467]"}`}>
+                          {s.title}
+                        </p>
+                        <p className="truncate text-[10px] font-semibold text-[#64748B]">
+                          {s.subtitle}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-            <span className="self-start rounded-full bg-white px-3 py-1 text-xs font-black text-[#0F8A5F] ring-1 ring-[#B8E5CE] sm:self-center">
-              Ready
-            </span>
-          </div>
-          <input name="accountEmail" type="hidden" value={currentEmail ?? "Signed-in account"} />
-        </section>
-
-        <section className="rounded-xl border border-[#E1E6EB] bg-white p-5 shadow-sm sm:p-6">
-          <div className="flex items-start gap-3">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#ED3500] text-sm font-black text-white">
-              2
-            </span>
-            <SectionHeading
-              title="Upload verification documents"
-              description={
-                isServiceOnlyMode(commerceMode)
-                  ? "Upload only the proofs needed for service-provider review. PAN and tax documents can be added later if required."
-                  : "Upload proof documents for final review. PAN is optional unless requested during verification."
-              }
-            />
-          </div>
-          <div className="mt-5 flex items-center justify-between gap-3 border-y border-[#EEF1F4] py-3 text-xs font-bold text-[#667085]">
-            <span>PDF, JPG, PNG or WebP</span>
-            <span>Required documents are shown first</span>
-          </div>
-          <div className="mt-4 grid gap-3">
-            {verificationDocuments
-              .filter((document) => !isServiceOnlyMode(commerceMode) || !["PAN_CARD", "GST_CERTIFICATE", "FSSAI_CERTIFICATE"].includes(document.type))
-              .map((document) => ({
-                  ...document,
-                  required: sellerDocumentIsRequired(
-                    document,
-                    selectedTaxRegistrationStatus,
-                  ),
-                }))
-              .sort((left, right) => Number(right.required) - Number(left.required))
-              .map((displayDocument) => {
-                return (
-                  <DocumentUploadField
-                    key={displayDocument.type}
-                    document={displayDocument}
-                    value={documents.find((item) => item.documentType === displayDocument.type)}
-                    authHeaders={auth.authHeaders}
-                    disabled={onboardingMutation.isPending}
-                    onUploaded={(uploaded) =>
-                      setDocuments((current) => [
-                        ...current.filter((item) => item.documentType !== uploaded.documentType),
-                        uploaded,
-                      ])
-                    }
-                  />
-                );
-              })}
-          </div>
-        </section>
-
-        <section className="rounded-xl border border-[#E1E6EB] bg-white p-5 shadow-sm sm:p-6">
-          <div className="flex items-start gap-3">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#ED3500] text-sm font-black text-white">
-              3
-            </span>
-            <SectionHeading
-              title={isServiceOnlyMode(commerceMode) ? "Service profile and coverage" : "Store and pickup details"}
-              description={
-                isServiceOnlyMode(commerceMode)
-                  ? "Add the service display name, contact details, and base coverage address used for review."
-                  : commerceMode === "BOTH"
-                    ? "Add the business display name and operating address used for retail fulfilment and service coverage review."
-                    : "Add the display name and pickup address used for seller verification and fulfilment."
-              }
-            />
           </div>
 
-          <div className="mt-6 border-t border-[#EEF1F4] pt-5">
-            <p className="text-xs font-black uppercase tracking-[0.14em] text-[#ED3500]">Business identity</p>
-            <p className="mt-1 text-sm font-semibold leading-6 text-[#667085]">
-              Use details that match your registration, tax, and payout records.
-            </p>
-          </div>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            <Field
-              label={isServiceOnlyMode(commerceMode) ? "Service business name" : "Store name"}
-              name="storeName"
-              required
-              placeholder={isServiceOnlyMode(commerceMode) ? "Enter your service business name" : "Enter your store name"}
-            />
-            {!isServiceOnlyMode(commerceMode) ? (
-              <label className="space-y-2">
-                <span className="block text-sm font-bold text-[#1F2933]">Seller type</span>
-                <select
-                  name="sellerType"
-                  required
-                  className="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
-                >
-                  {sellerTypes.map((type) => (
-                    <option key={type.value} value={type.value}>
-                      {type.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              <div className="rounded-md border border-[#D9E2EA] bg-[#F8FAFC] p-3">
-                <p className="text-sm font-black text-[#1F2933]">Seller type</p>
-                <p className="mt-1 text-sm font-semibold text-[#667085]">Service provider</p>
+          {/* STEP 1: GST & TAX REGISTRATION GATE */}
+          {currentStep === 1 ? (
+            <section className="rounded-2xl border border-[#E1E6EB] bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FFF0EC] text-base font-black text-[#ED3500]">
+                  1
+                </span>
+                <SectionHeading
+                  title="Tax & Business Registration"
+                  description="Choose whether your business is GST-registered or eligible for exemption. Automated verification locks statutory details and waives document upload."
+                />
               </div>
-            )}
-            {!isServiceOnlyMode(commerceMode) ? (
-              <>
-                <Field
-                  label="Business legal name"
-                  name="businessLegalName"
-                  placeholder="Registered business or proprietor name"
-                />
-                <div className="space-y-2">
-                  <div className="flex items-center gap-1.5">
-                    <label htmlFor="seller-business-type" className="block text-sm font-bold text-[#1F2933]">
-                      Business type
-                    </label>
-                    <SellerInfoHint label="business type">
-                      Choose the legal constitution shown on the seller&apos;s PAN, registration,
-                      contracts, and bank records. This choice does not decide whether GST is
-                      charged.
-                    </SellerInfoHint>
-                  </div>
-                  <select
-                    id="seller-business-type"
-                    name="businessType"
-                    className="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
-                  >
-                    <option value="">Select business type</option>
-                    {businessTypes.map((type) => (
-                      <option key={type.value} value={type.value}>
-                        {type.label}
-                      </option>
-                    ))}
-                  </select>
+
+              {/* Selling Capability / Category Mode */}
+              <div className="mt-6 border-t border-[#EEF1F4] pt-5">
+                <p className="text-xs font-black uppercase tracking-[0.14em] text-[#ED3500]">Selling Mode</p>
+                <div className="mt-3 grid gap-3 md:grid-cols-3">
+                  {[
+                    { value: "RETAIL" as const, title: "Retail products", description: "Standard physical goods, catalogue, inventory & order shipping.", icon: Store },
+                    { value: "SERVICE" as const, title: "Service provider", description: "Repairs, installations, consultation, on-demand local visits.", icon: Wrench },
+                    { value: "BOTH" as const, title: "Retail + services", description: "One business profile for products and service appointments together.", icon: Sparkles },
+                  ].map((option) => {
+                    const Icon = option.icon;
+                    const active = commerceMode === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => setCommerceMode(option.value)}
+                        className={`rounded-xl border p-3.5 text-left transition ${
+                          active ? "border-[#ED3500] bg-[#FFF7F4] shadow-sm" : "border-[#DCE3E8] bg-white hover:border-[#ED3500]/50"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <span className={`grid h-8 w-8 place-items-center rounded-lg ${active ? "bg-[#ED3500] text-white" : "bg-[#EEF3F6] text-[#123A5A]"}`}>
+                            <Icon className="h-4 w-4" />
+                          </span>
+                          <span className="text-sm font-black text-[#1F2933]">{option.title}</span>
+                        </span>
+                        <p className="mt-2 text-xs leading-5 text-[#667085]">{option.description}</p>
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="space-y-2">
-                  <div className="flex items-center gap-1.5">
-                    <label htmlFor="seller-gst-registration" className="block text-sm font-bold text-[#1F2933]">
-                      GST registration
-                    </label>
-                    <SellerInfoHint label="GST registration">
-                      Regular GST sellers may collect GST on taxable products. Composition sellers
-                      need a GSTIN but cannot charge GST separately. Sellers who are not registered
-                      must not collect GST.
-                    </SellerInfoHint>
-                  </div>
-                  <select
-                    id="seller-gst-registration"
-                    name="taxRegistrationStatus"
-                    value={selectedTaxRegistrationStatus}
-                    onChange={(event) =>
-                      setSelectedTaxRegistrationStatus(
-                        event.target.value as SellerTaxRegistrationStatus,
-                      )
-                    }
-                    className="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
-                  >
-                    <option value="GST_REGISTERED">Regular GST registered</option>
-                    <option value="COMPOSITION">Composition scheme</option>
-                    <option value="NOT_REGISTERED">Not GST registered</option>
-                  </select>
+              </div>
+
+              {/* GST GATE QUESTION */}
+              <div className="mt-7 border-t border-[#EEF1F4] pt-5">
+                <div className="flex items-center gap-2">
+                  <Building2 className="h-5 w-5 text-[#ED3500]" />
+                  <h3 className="text-sm font-black text-[#1F2933]">
+                    Is your business GST registered? <span className="text-[#ED3500]">*</span>
+                  </h3>
                 </div>
-                {selectedTaxRegistrationStatus !== "NOT_REGISTERED" ? (
-                  <Field
-                    label="GST number"
-                    name="gstNumber"
-                    placeholder="33ABCDE1234F1Z5"
-                    required
-                    info={
-                      <SellerInfoHint label="GST number">
-                        Enter the 15-character GSTIN belonging to the selected legal entity or
-                        proprietor. It is required for regular and composition registrations.
-                      </SellerInfoHint>
-                    }
-                  />
-                ) : null}
-                <Field
-                  label="PAN number"
-                  name="panNumber"
-                  placeholder="ABCDE1234F"
-                  info={
-                    <SellerInfoHint label="PAN number">
-                      Enter the PAN belonging to the selected business or proprietor. It is used for
-                      identity checks, payouts, and applicable income-tax deductions.
-                    </SellerInfoHint>
-                  }
-                />
-              </>
-            ) : null}
-            <Field
-              label="Contact name"
-              name="contactName"
-              required
-              defaultValue={currentName}
-              placeholder="Primary contact person"
-            />
-            <Field
-              label="Phone"
-              name="contactPhone"
-              required
-              defaultValue={currentPhone}
-              placeholder="+91 9876543210"
-            />
-            <label className="space-y-2 md:col-span-2">
-              <span className="block text-sm font-bold text-[#1F2933]">Business description</span>
-              <textarea
-                name="businessDescription"
-                rows={4}
-                className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-3 text-sm outline-none focus:border-[#ED3500]"
-                placeholder="Describe your store, products, service area, and fulfilment capacity"
-                key={commerceMode}
-                defaultValue={
-                  isServiceOnlyMode(commerceMode)
-                    ? "Describe your services, visit modes, coverage area, inspection policy, and operating hours."
-                    : commerceMode === "BOTH"
-                      ? "Describe your products, service categories, coverage area, fulfilment capacity, and operating hours."
-                    : undefined
-                }
-              />
-            </label>
-            <div className="md:col-span-2">
-              {validInitialPlanId ? (
-                <div className="flex flex-col gap-3 rounded-lg border border-[#ED3500]/20 bg-[#FFF0EC] p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-sm font-black text-[#1F2933]">Selected Plan</p>
-                    <div className="mt-2 flex items-center gap-3">
-                      <span className="text-lg font-black text-[#123A5A]">
-                        {plans.find((p) => p.id === selectedPlanId)?.name ?? "Loading plan..."}
-                      </span>
-                      <span className="rounded-full bg-[#123A5A] px-2.5 py-0.5 text-xs font-bold text-white">
-                        {plans.find((p) => p.id === selectedPlanId)?.pricePaise === 0
-                          ? "Free"
-                          : formatMoney(
-                              plans.find((p) => p.id === selectedPlanId)?.pricePaise ?? 0,
-                              plans.find((p) => p.id === selectedPlanId)?.currency ?? "INR"
-                            )}
+                <p className="mt-1 text-xs font-semibold leading-5 text-[#667085]">
+                  Select &quot;Yes&quot; if you have a 15-digit GSTIN. For micro-sellers, artisans, or businesses below turnover limits (₹20L/₹40L), GST is optional.
+                </p>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGstChoice("YES");
+                      setSelectedTaxRegistrationStatus("GST_REGISTERED");
+                      setStepError(null);
+                    }}
+                    className={`rounded-xl border p-4 text-left transition ${
+                      gstChoice === "YES"
+                        ? "border-[#ED3500] bg-[#FFF7F4] ring-1 ring-[#ED3500]"
+                        : "border-[#DCE3E8] bg-white hover:border-[#ED3500]/40"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-black text-[#1F2933]">Yes, I have a GSTIN</span>
+                      <span className={`grid h-5 w-5 place-items-center rounded-full border ${gstChoice === "YES" ? "border-[#ED3500] bg-[#ED3500] text-white" : "border-[#CBD5E1]"}`}>
+                        {gstChoice === "YES" ? <Check className="h-3 w-3" /> : null}
                       </span>
                     </div>
-                  </div>
-                  <Link
-                    href={`/seller/choose-plan?mode=${commerceMode.toLowerCase()}`}
-                    className="inline-flex h-9 items-center justify-center rounded-md border border-[#ED3500] bg-white px-4 text-sm font-bold text-[#ED3500] transition hover:bg-[#ED3500] hover:text-white"
+                    <p className="mt-1.5 text-xs font-semibold text-[#667085]">
+                      Recommended for manufacturers, distributors, and standard product retailers.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGstChoice("NO");
+                      setSelectedTaxRegistrationStatus("NOT_REGISTERED");
+                      setVerifiedGstDetails(null);
+                      setIsGstWaived(false);
+                      setGstinInput("");
+                      setStepError(null);
+                    }}
+                    className={`rounded-xl border p-4 text-left transition ${
+                      gstChoice === "NO"
+                        ? "border-[#ED3500] bg-[#FFF7F4] ring-1 ring-[#ED3500]"
+                        : "border-[#DCE3E8] bg-white hover:border-[#ED3500]/40"
+                    }`}
                   >
-                    Change plan
-                  </Link>
-                  <input type="hidden" name="subscriptionPlanId" value={selectedPlanId} />
-                </div>
-              ) : (
-                <PlanPicker
-                  plans={plans}
-                  selectedPlanId={selectedPlanId}
-                  defaultPlanId={defaultPlanId}
-                  loading={plansQuery.isLoading}
-                  error={plansQuery.error}
-                  audience={primaryCapability}
-                  mode={commerceMode}
-                  onChange={setSelectedPlanId}
-                />
-              )}
-            </div>
-          </div>
-
-          <div className="mt-7 border-t border-[#EEF1F4] pt-5">
-            <p className="text-xs font-black uppercase tracking-[0.14em] text-[#ED3500]">
-              {isServiceOnlyMode(commerceMode) ? "Service location" : "Pickup and operating address"}
-            </p>
-            <p className="mt-1 text-sm font-semibold leading-6 text-[#667085]">
-              Select the exact location used for verification, fulfilment, and service coverage.
-            </p>
-          </div>
-          <div className="mt-4 grid gap-4">
-            <Field
-              label={isServiceOnlyMode(commerceMode) ? "Service base address" : "Address line 1"}
-              name="line1"
-              required
-              placeholder={isServiceOnlyMode(commerceMode) ? "Office, workshop, or operating base" : "Building and street"}
-            />
-            <Field label="Address line 2" name="line2" placeholder={isServiceOnlyMode(commerceMode) ? "Coverage landmark or floor" : "Landmark or floor"} />
-            <LocationFields
-              defaultValue={{ countryCode: "IN" }}
-              inputClassName="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
-            />
-            <MapLocationPicker
-              authHeaders={auth.authHeaders}
-              disabled={onboardingMutation.isPending}
-              radiusPreviewKm={5}
-            />
-
-            <div className="mt-3 rounded-xl border border-[#F4C7B8] bg-[#FFF8F5] p-4 sm:p-5">
-              <div className="flex items-start gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#FFF0EC] text-[#ED3500]">
-                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div>
-                  <p className="text-sm font-black text-[#1F2933]">Review and submit</p>
-                  <p className="mt-1 text-xs font-semibold leading-5 text-[#667085]">
-                    You will confirm the Terms and Privacy Policy before final submission. Please also review 1HandIndia&apos;s{" "}
-                    <Link href="https://1handindia.com/refund-return-policy" target="_blank" rel="noopener noreferrer" className="font-bold text-[#123A5A] transition hover:text-[#ED3500] hover:underline">Return Policy</Link>,{" "}
-                    <Link href="https://1handindia.com/shipping-policy" target="_blank" rel="noopener noreferrer" className="font-bold text-[#123A5A] transition hover:text-[#ED3500] hover:underline">Shipping Policy</Link>, and{" "}
-                    <Link href="https://1handindia.com/seller-policy" target="_blank" rel="noopener noreferrer" className="font-bold text-[#123A5A] transition hover:text-[#ED3500] hover:underline">Seller Policy</Link>.
-                  </p>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-black text-[#1F2933]">No / GST is Optional</span>
+                      <span className={`grid h-5 w-5 place-items-center rounded-full border ${gstChoice === "NO" ? "border-[#ED3500] bg-[#ED3500] text-white" : "border-[#CBD5E1]"}`}>
+                        {gstChoice === "NO" ? <Check className="h-3 w-3" /> : null}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs font-semibold text-[#667085]">
+                      For micro-sellers, artisans, turnover &lt; ₹20L/₹40L, and exempt service providers.
+                    </p>
+                  </button>
                 </div>
               </div>
 
-              <Button type="submit" disabled={onboardingMutation.isPending} className="mt-5 w-full sm:w-auto">
-                {onboardingMutation.isPending ? "Submitting..." : `Submit ${primaryLabel} profile for review`}
-              </Button>
+              {/* GST REGISTERED FLOW */}
+              {gstChoice === "YES" ? (
+                <div className="mt-6 rounded-2xl border border-[#ED3500]/20 bg-[#FFFBF9] p-4 sm:p-5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-sm font-black text-[#1F2933]">Automated GSTIN Verification</p>
+                      <p className="text-xs font-semibold text-[#667085]">
+                        Instant verification via Government GST Portal. Auto-locks your business legal name and waives PDF certificate upload.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPanDiscoveryOpen(true);
+                        setPanDiscoveryError(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#ED3500] hover:underline"
+                    >
+                      <Search className="h-3.5 w-3.5" /> Find GSTIN by PAN
+                    </button>
+                  </div>
 
-              {state.status === "success" ? (
-                <div className="mt-4"><StatusBadge tone="success">{state.message}</StatusBadge></div>
-              ) : null}
-              {state.status === "error" ? (
-                <div className="mt-4"><StatusBadge tone="danger">{state.message}</StatusBadge></div>
-              ) : null}
-            </div>
-          </div>
-        </section>
-      </div>
+                  <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+                    <input
+                      type="text"
+                      maxLength={15}
+                      value={gstinInput}
+                      onChange={(e) => {
+                        setGstinInput(e.target.value.toUpperCase());
+                        setGstVerificationError(null);
+                      }}
+                      placeholder="Enter 15-digit GSTIN (e.g. 29AAJCC6663M1ZA)"
+                      className="h-11 flex-1 rounded-lg border border-[#D9E2EA] bg-white px-3.5 font-mono text-sm uppercase font-bold outline-none focus:border-[#ED3500]"
+                    />
+                    <Button
+                      type="button"
+                      disabled={isVerifyingGst || gstinInput.trim().length !== 15}
+                      onClick={() => void handleVerifyGstin()}
+                      className="h-11 shrink-0"
+                    >
+                      {isVerifyingGst ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                      {isVerifyingGst ? "Verifying..." : "Verify GSTIN"}
+                    </Button>
+                  </div>
 
-      <aside className="order-1 self-start xl:order-2 xl:sticky xl:top-8">
-        <OnboardingCompletionStatus status={onboardingStatus} commerceMode={commerceMode} />
-      </aside>
-    </form>
-    <SellerPolicyConsentDialog
-      open={consentOpen}
-      termsAccepted={termsAccepted}
-      privacyAccepted={privacyAccepted}
-      sellerPolicyAccepted={sellerPolicyAccepted}
-      termsRead={termsRead}
-      privacyRead={privacyRead}
-      sellerPolicyRead={sellerPolicyRead}
-      submitting={onboardingMutation.isPending}
-      onTermsChange={setTermsAccepted}
-      onPrivacyChange={setPrivacyAccepted}
-      onSellerPolicyChange={setSellerPolicyAccepted}
-      onTermsReadChange={setTermsRead}
-      onPrivacyReadChange={setPrivacyRead}
-      onSellerPolicyReadChange={setSellerPolicyRead}
-      onClose={() => setConsentOpen(false)}
-      onConfirm={confirmPolicyConsent}
-    />
+                  {gstVerificationError ? (
+                    <div className="mt-3 rounded-lg border border-[#F5B7B7] bg-[#FDECEC] p-3 text-xs font-semibold text-[#8A1F1F]">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B42318]" />
+                          <span>{gstVerificationError}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setManualGstFallback(true)}
+                          className="shrink-0 font-bold underline"
+                        >
+                          Use manual entry
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* VERIFIED DETAILS CARD */}
+                  {verifiedGstDetails?.verified ? (
+                    <div className="mt-4 rounded-xl border border-[#B8E5CE] bg-[#F0FDF6] p-4 text-xs">
+                      <div className="flex items-center justify-between border-b border-[#D1F2DF] pb-2.5">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="h-4 w-4 text-[#0F8A5F]" />
+                          <span className="font-black text-[#0F8A5F]">Active GSTIN Verified (Bulkpe Engine)</span>
+                        </div>
+                        <span className="rounded-full bg-[#D1F2DF] px-2.5 py-0.5 text-[10px] font-black uppercase text-[#0F8A5F]">
+                          Certificate Waived
+                        </span>
+                      </div>
+                      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <div>
+                          <span className="text-[#667085]">Legal Business Name:</span>
+                          <p className="font-black text-[#1F2933]">{businessLegalName || "—"}</p>
+                        </div>
+                        <div>
+                          <span className="text-[#667085]">Trade Name:</span>
+                          <p className="font-bold text-[#1F2933]">{verifiedGstDetails.tradeName || "—"}</p>
+                        </div>
+                        <div>
+                          <span className="text-[#667085]">Linked PAN:</span>
+                          <p className="font-mono font-bold text-[#1F2933]">{panNumber || "—"}</p>
+                        </div>
+                        <div>
+                          <span className="text-[#667085]">Entity Type:</span>
+                          <p className="font-bold text-[#1F2933]">{businessType || "Verified Legal Entity"}</p>
+                        </div>
+                      </div>
+                      {verifiedGstDetails.address?.line1 ? (
+                        <div className="mt-2.5 border-t border-[#D1F2DF] pt-2 text-[#526271]">
+                          <span className="font-bold text-[#0F8A5F]">Registered Address: </span>
+                          {verifiedGstDetails.address.line1}, {verifiedGstDetails.address.city}, {verifiedGstDetails.address.state} - {verifiedGstDetails.address.pincode}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {/* MANUAL FALLBACK FORM */}
+                  {manualGstFallback && !verifiedGstDetails?.verified ? (
+                    <div className="mt-4 rounded-xl border border-[#FEDF89] bg-[#FFFAEB] p-4">
+                      <p className="text-xs font-black text-[#B54708]">
+                        Manual GST Entry Fallback Active
+                      </p>
+                      <p className="mt-1 text-xs text-[#7A2E0E]">
+                        Automated verification bypassed. Please enter statutory details manually and upload your GST certificate in Step 4.
+                      </p>
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        <Field
+                          label="Business Legal Name"
+                          name="businessLegalName"
+                          placeholder="Name as registered on GST"
+                          defaultValue={businessLegalName}
+                        />
+                        <div className="space-y-2">
+                          <label className="block text-sm font-bold text-[#1F2933]">Business Type</label>
+                          <select
+                            name="businessType"
+                            value={businessType}
+                            onChange={(e) => setBusinessType(e.target.value as SellerBusinessType)}
+                            className="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
+                          >
+                            <option value="">Select constitution</option>
+                            {businessTypes.map((type) => (
+                              <option key={type.value} value={type.value}>{type.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {/* NON-GST EXEMPT FLOW */}
+              {gstChoice === "NO" ? (
+                <div className="mt-6 rounded-2xl border border-[#B8E5CE] bg-[#F6FEF9] p-4 sm:p-5">
+                  <div className="flex items-start gap-2.5">
+                    <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#0F8A5F]" />
+                    <div>
+                      <p className="text-sm font-black text-[#0F8A5F]">Non-GST Seller Registration Mode</p>
+                      <p className="mt-1 text-xs leading-5 text-[#526271]">
+                        You can sell without a GST number within statutory limits. You will not collect GST on products. Please provide your business identity details below.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <label className="block text-sm font-bold text-[#1F2933]">
+                        Business Legal Constitution <span className="text-[#ED3500]">*</span>
+                      </label>
+                      <select
+                        name="businessType"
+                        value={businessType}
+                        onChange={(e) => setBusinessType(e.target.value as SellerBusinessType)}
+                        required
+                        className="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
+                      >
+                        <option value="">Select business type</option>
+                        {businessTypes.map((type) => (
+                          <option key={type.value} value={type.value}>{type.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="block text-sm font-bold text-[#1F2933]">
+                        PAN Number (Proprietor / Entity)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={10}
+                        name="panNumber"
+                        value={panNumber}
+                        onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
+                        placeholder="ABCDE1234F"
+                        className="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 font-mono text-sm uppercase outline-none focus:border-[#ED3500]"
+                      />
+                      <p className="text-[11px] text-[#667085]">Recommended for payout KYC and identity checks.</p>
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <Field
+                        label="Business / Proprietor Legal Name"
+                        name="businessLegalName"
+                        placeholder="Full legal name of business or owner"
+                        defaultValue={businessLegalName}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Step Error Notice */}
+              {stepError ? (
+                <div className="mt-5 rounded-lg border border-[#F5B7B7] bg-[#FDECEC] p-3.5 text-xs font-bold text-[#8A1F1F]">
+                  {stepError}
+                </div>
+              ) : null}
+
+              {/* Navigation Bar */}
+              <div className="mt-7 flex justify-end border-t border-[#EEF1F4] pt-5">
+                <Button type="button" onClick={goToNextStep} className="gap-2">
+                  Continue to Store Profile <ArrowRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </section>
+          ) : null}
+
+          {/* STEP 2: STORE PROFILE & DETAILS */}
+          {currentStep === 2 ? (
+            <section className="rounded-2xl border border-[#E1E6EB] bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FFF0EC] text-base font-black text-[#ED3500]">
+                  2
+                </span>
+                <SectionHeading
+                  title="Store Profile & Details"
+                  description="Add the public store name, seller type, and primary contact details for buyer orders and communications."
+                />
+              </div>
+
+              <div className="mt-6 grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <label className="block text-sm font-bold text-[#1F2933]">
+                    Store Name <span className="text-[#ED3500]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="storeName"
+                    value={storeName}
+                    onChange={(e) => setStoreName(e.target.value)}
+                    required
+                    placeholder="e.g. Kaveri Handicrafts"
+                    className="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
+                  />
+                </div>
+
+                {!isServiceOnlyMode(commerceMode) ? (
+                  <div className="space-y-2">
+                    <label className="block text-sm font-bold text-[#1F2933]">Seller Type</label>
+                    <select
+                      name="sellerType"
+                      value={sellerType}
+                      onChange={(e) => setSellerType(e.target.value as SellerOnboardingPayload["sellerType"])}
+                      className="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
+                    >
+                      {sellerTypes.map((type) => (
+                        <option key={type.value} value={type.value}>{type.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="rounded-md border border-[#D9E2EA] bg-[#F8FAFC] p-3">
+                    <p className="text-sm font-black text-[#1F2933]">Seller Type</p>
+                    <p className="mt-1 text-sm font-semibold text-[#667085]">Service Provider</p>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <label className="block text-sm font-bold text-[#1F2933]">
+                    Contact Person Name <span className="text-[#ED3500]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="contactName"
+                    value={contactName}
+                    onChange={(e) => setContactName(e.target.value)}
+                    required
+                    placeholder="Primary contact person"
+                    className="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-sm font-bold text-[#1F2933]">
+                    Contact Phone Number <span className="text-[#ED3500]">*</span>
+                  </label>
+                  <input
+                    type="tel"
+                    name="contactPhone"
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                    required
+                    placeholder="+91 9876543210"
+                    className="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
+                  />
+                </div>
+
+                <div className="space-y-2 md:col-span-2">
+                  <label className="block text-sm font-bold text-[#1F2933]">Business Description</label>
+                  <textarea
+                    name="businessDescription"
+                    rows={4}
+                    value={businessDescription}
+                    onChange={(e) => setBusinessDescription(e.target.value)}
+                    placeholder="Describe your store, products, origin, and fulfillment capacity..."
+                    className="w-full rounded-md border border-[#E5E7EB] bg-white p-3 text-sm outline-none focus:border-[#ED3500]"
+                  />
+                </div>
+              </div>
+
+              {/* Step Error Notice */}
+              {stepError ? (
+                <div className="mt-5 rounded-lg border border-[#F5B7B7] bg-[#FDECEC] p-3.5 text-xs font-bold text-[#8A1F1F]">
+                  {stepError}
+                </div>
+              ) : null}
+
+              {/* Navigation Bar */}
+              <div className="mt-7 flex items-center justify-between border-t border-[#EEF1F4] pt-5">
+                <Button type="button" variant="outline" onClick={goToPreviousStep} className="gap-2">
+                  <ArrowLeft className="h-4 w-4" /> Back to Tax Details
+                </Button>
+                <Button type="button" onClick={goToNextStep} className="gap-2">
+                  Continue to Address <ArrowRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </section>
+          ) : null}
+
+          {/* STEP 3: PICKUP & OPERATING ADDRESS */}
+          {currentStep === 3 ? (
+            <section className="rounded-2xl border border-[#E1E6EB] bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FFF0EC] text-base font-black text-[#ED3500]">
+                  3
+                </span>
+                <SectionHeading
+                  title={isServiceOnlyMode(commerceMode) ? "Service Location & Coverage" : "Pickup & Operating Address"}
+                  description="Select the verified physical origin used for logistics, courier package pickup, and customer distance calculations."
+                />
+              </div>
+
+              {/* GST Address Autofill Prompt */}
+              {gstAddressSnapshot?.line1 ? (
+                <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-[#B8E5CE] bg-[#F0FDF6] p-3.5">
+                  <div className="text-xs">
+                    <span className="font-black text-[#0F8A5F]">Registered GST Address Available:</span>
+                    <p className="mt-0.5 text-[#526271]">
+                      {gstAddressSnapshot.line1}, {gstAddressSnapshot.city}, {gstAddressSnapshot.state} - {gstAddressSnapshot.pincode}
+                    </p>
+                  </div>
+                  <Button type="button" size="sm" variant="outline" onClick={copyGstAddressToFields}>
+                    Copy from GST
+                  </Button>
+                </div>
+              ) : null}
+
+              <div className="mt-5 grid gap-4">
+                <div className="space-y-2">
+                  <label className="block text-sm font-bold text-[#1F2933]">
+                    {isServiceOnlyMode(commerceMode) ? "Service Base Address" : "Address Line 1"} <span className="text-[#ED3500]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="line1"
+                    value={addressLine1}
+                    onChange={(e) => setAddressLine1(e.target.value)}
+                    required
+                    placeholder="Building, street, door no., or commercial complex"
+                    className="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-sm font-bold text-[#1F2933]">Address Line 2 (Optional)</label>
+                  <input
+                    type="text"
+                    name="line2"
+                    value={addressLine2}
+                    onChange={(e) => setAddressLine2(e.target.value)}
+                    placeholder="Landmark, floor, unit no."
+                    className="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
+                  />
+                </div>
+
+                <LocationFields
+                  defaultValue={{ countryCode: "IN" }}
+                  inputClassName="h-11 w-full rounded-md border border-[#E5E7EB] bg-white px-3 text-sm outline-none focus:border-[#ED3500]"
+                />
+
+                <MapLocationPicker
+                  authHeaders={auth.authHeaders}
+                  disabled={onboardingMutation.isPending}
+                  radiusPreviewKm={5}
+                />
+              </div>
+
+              {/* Step Error Notice */}
+              {stepError ? (
+                <div className="mt-5 rounded-lg border border-[#F5B7B7] bg-[#FDECEC] p-3.5 text-xs font-bold text-[#8A1F1F]">
+                  {stepError}
+                </div>
+              ) : null}
+
+              {/* Navigation Bar */}
+              <div className="mt-7 flex items-center justify-between border-t border-[#EEF1F4] pt-5">
+                <Button type="button" variant="outline" onClick={goToPreviousStep} className="gap-2">
+                  <ArrowLeft className="h-4 w-4" /> Back to Store Profile
+                </Button>
+                <Button type="button" onClick={goToNextStep} className="gap-2">
+                  Continue to Documents <ArrowRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </section>
+          ) : null}
+
+          {/* STEP 4: VERIFICATION DOCUMENTS */}
+          {currentStep === 4 ? (
+            <section className="rounded-2xl border border-[#E1E6EB] bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FFF0EC] text-base font-black text-[#ED3500]">
+                  4
+                </span>
+                <SectionHeading
+                  title="Upload Verification Documents"
+                  description="Upload proof documents for identity and bank account review. Verified GST registrations automatically waive physical certificate upload."
+                />
+              </div>
+
+              {/* GST Certificate Waived Banner */}
+              {isGstWaived ? (
+                <div className="mt-5 flex items-start gap-3 rounded-xl border border-[#B8E5CE] bg-[#F0FDF6] p-4 text-xs">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#0F8A5F]" />
+                  <div>
+                    <p className="font-black text-[#0F8A5F]">GST Registration Certificate Waived</p>
+                    <p className="mt-0.5 leading-5 text-[#526271]">
+                      Your GSTIN was verified directly against the GST portal. No physical certificate upload is required for statutory tax approval.
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="mt-5 grid gap-3">
+                {verificationDocuments
+                  .filter((doc) => {
+                    if (isServiceOnlyMode(commerceMode) && ["PAN_CARD", "GST_CERTIFICATE", "FSSAI_CERTIFICATE"].includes(doc.type)) {
+                      return false;
+                    }
+                    if (doc.type === "GST_CERTIFICATE" && (isGstWaived || selectedTaxRegistrationStatus === "NOT_REGISTERED")) {
+                      return false;
+                    }
+                    return true;
+                  })
+                  .map((document) => ({
+                    ...document,
+                    required: sellerDocumentIsRequired(document, selectedTaxRegistrationStatus, isGstWaived),
+                  }))
+                  .sort((left, right) => Number(right.required) - Number(left.required))
+                  .map((displayDocument) => (
+                    <DocumentUploadField
+                      key={displayDocument.type}
+                      document={displayDocument}
+                      value={documents.find((item) => item.documentType === displayDocument.type)}
+                      authHeaders={auth.authHeaders}
+                      disabled={onboardingMutation.isPending}
+                      onUploaded={(uploaded) =>
+                        setDocuments((current) => [
+                          ...current.filter((item) => item.documentType !== uploaded.documentType),
+                          uploaded,
+                        ])
+                      }
+                    />
+                  ))}
+              </div>
+
+              {/* Step Error Notice */}
+              {stepError ? (
+                <div className="mt-5 rounded-lg border border-[#F5B7B7] bg-[#FDECEC] p-3.5 text-xs font-bold text-[#8A1F1F]">
+                  {stepError}
+                </div>
+              ) : null}
+
+              {/* Navigation Bar */}
+              <div className="mt-7 flex items-center justify-between border-t border-[#EEF1F4] pt-5">
+                <Button type="button" variant="outline" onClick={goToPreviousStep} className="gap-2">
+                  <ArrowLeft className="h-4 w-4" /> Back to Address
+                </Button>
+                <Button type="button" onClick={goToNextStep} className="gap-2">
+                  Continue to Review & Plan <ArrowRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </section>
+          ) : null}
+
+          {/* STEP 5: REVIEW, PLAN & FINAL SUBMISSION */}
+          {currentStep === 5 ? (
+            <section className="rounded-2xl border border-[#E1E6EB] bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FFF0EC] text-base font-black text-[#ED3500]">
+                  5
+                </span>
+                <SectionHeading
+                  title="Plan Selection & Final Review"
+                  description="Review your onboarding details and select your marketplace subscription plan before submitting."
+                />
+              </div>
+
+              {/* SUMMARY CARD */}
+              <div className="mt-6 rounded-2xl border border-[#E1E6EB] bg-[#F8FAFC] p-4 sm:p-5">
+                <h3 className="text-xs font-black uppercase tracking-wider text-[#ED3500]">Onboarding Summary</h3>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2 text-xs">
+                  <div>
+                    <span className="text-[#667085]">Store Name:</span>
+                    <p className="font-black text-[#1F2933]">{storeName || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-[#667085]">Selling Mode:</span>
+                    <p className="font-bold text-[#1F2933]">{registrationModeLabel(commerceMode)}</p>
+                  </div>
+                  <div>
+                    <span className="text-[#667085]">Tax Registration:</span>
+                    <p className="font-bold text-[#1F2933]">
+                      {selectedTaxRegistrationStatus === "NOT_REGISTERED" ? "Exempt / Non-GST" : gstinInput || "Registered"}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[#667085]">Legal Entity:</span>
+                    <p className="font-bold text-[#1F2933]">{businessLegalName || businessType || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-[#667085]">Pickup Address:</span>
+                    <p className="font-semibold text-[#1F2933]">{addressLine1 || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-[#667085]">Uploaded Proofs:</span>
+                    <p className="font-bold text-[#0F8A5F]">{documents.length} document(s) uploaded {isGstWaived ? "+ GST Waived" : ""}</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* PLAN PICKER */}
+              <div className="mt-6">
+                {validInitialPlanId ? (
+                  <div className="flex flex-col gap-3 rounded-lg border border-[#ED3500]/20 bg-[#FFF0EC] p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-sm font-black text-[#1F2933]">Selected Plan</p>
+                      <div className="mt-2 flex items-center gap-3">
+                        <span className="text-lg font-black text-[#123A5A]">
+                          {plans.find((p) => p.id === selectedPlanId)?.name ?? "Loading plan..."}
+                        </span>
+                        <span className="rounded-full bg-[#123A5A] px-2.5 py-0.5 text-xs font-bold text-white">
+                          {plans.find((p) => p.id === selectedPlanId)?.pricePaise === 0
+                            ? "Free"
+                            : formatMoney(
+                                plans.find((p) => p.id === selectedPlanId)?.pricePaise ?? 0,
+                                plans.find((p) => p.id === selectedPlanId)?.currency ?? "INR"
+                              )}
+                        </span>
+                      </div>
+                    </div>
+                    <Link
+                      href={`/seller/choose-plan?mode=${commerceMode.toLowerCase()}`}
+                      className="inline-flex h-9 items-center justify-center rounded-md border border-[#ED3500] bg-white px-4 text-sm font-bold text-[#ED3500] transition hover:bg-[#ED3500] hover:text-white"
+                    >
+                      Change plan
+                    </Link>
+                    <input type="hidden" name="subscriptionPlanId" value={selectedPlanId} />
+                  </div>
+                ) : (
+                  <PlanPicker
+                    plans={plans}
+                    selectedPlanId={selectedPlanId}
+                    defaultPlanId={defaultPlanId}
+                    loading={plansQuery.isLoading}
+                    error={plansQuery.error}
+                    audience={primaryCapability}
+                    mode={commerceMode}
+                    onChange={setSelectedPlanId}
+                  />
+                )}
+              </div>
+
+              {/* SUBMISSION ACTION */}
+              <div className="mt-6 rounded-xl border border-[#F4C7B8] bg-[#FFF8F5] p-4 sm:p-5">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#FFF0EC] text-[#ED3500]">
+                    <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-black text-[#1F2933]">Ready to Submit</p>
+                    <p className="mt-1 text-xs font-semibold leading-5 text-[#667085]">
+                      Clicking submit will open policy consent confirmation. Please ensure your details match official documents for rapid verification.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-5 flex items-center justify-between">
+                  <Button type="button" variant="outline" onClick={goToPreviousStep} className="gap-2">
+                    <ArrowLeft className="h-4 w-4" /> Back to Documents
+                  </Button>
+                  <Button type="submit" disabled={onboardingMutation.isPending} className="gap-2">
+                    {onboardingMutation.isPending ? "Submitting..." : `Submit ${primaryLabel} profile for review`}
+                  </Button>
+                </div>
+
+                {state.status === "success" ? (
+                  <div className="mt-4"><StatusBadge tone="success">{state.message}</StatusBadge></div>
+                ) : null}
+                {state.status === "error" ? (
+                  <div className="mt-4"><StatusBadge tone="danger">{state.message}</StatusBadge></div>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+        </div>
+
+        {/* Right Sidebar Checklist */}
+        <aside className="order-1 self-start xl:order-2 xl:sticky xl:top-8">
+          <OnboardingCompletionStatus status={onboardingStatus} commerceMode={commerceMode} />
+        </aside>
+      </form>
+
+      {/* PAN Discovery Dialog */}
+      <PanDiscoveryDialog
+        open={panDiscoveryOpen}
+        onClose={() => setPanDiscoveryOpen(false)}
+        panInput={panDiscoveryInput}
+        onPanChange={setPanDiscoveryInput}
+        onSearch={() => void handleDiscoverPan()}
+        isSearching={isDiscoveringPan}
+        error={panDiscoveryError}
+        result={panDiscoveryResult}
+        onSelectGstin={handleSelectDiscoveredGstin}
+      />
+
+      {/* Policy Consent Dialog */}
+      <SellerPolicyConsentDialog
+        open={consentOpen}
+        termsAccepted={termsAccepted}
+        privacyAccepted={privacyAccepted}
+        sellerPolicyAccepted={sellerPolicyAccepted}
+        termsRead={termsRead}
+        privacyRead={privacyRead}
+        sellerPolicyRead={sellerPolicyRead}
+        submitting={onboardingMutation.isPending}
+        onTermsChange={setTermsAccepted}
+        onPrivacyChange={setPrivacyAccepted}
+        onSellerPolicyChange={setSellerPolicyAccepted}
+        onTermsRead={() => setTermsRead(true)}
+        onPrivacyRead={() => setPrivacyRead(true)}
+        onSellerPolicyRead={() => setSellerPolicyRead(true)}
+        onConfirm={confirmPolicyConsent}
+        onClose={() => setConsentOpen(false)}
+      />
     </>
+  );
+}
+
+function PanDiscoveryDialog({
+  open,
+  onClose,
+  panInput,
+  onPanChange,
+  onSearch,
+  isSearching,
+  error,
+  result,
+  onSelectGstin,
+}: {
+  open: boolean;
+  onClose: () => void;
+  panInput: string;
+  onPanChange: (val: string) => void;
+  onSearch: () => void;
+  isSearching: boolean;
+  error: string | null;
+  result: PanDiscoveryDetails | null;
+  onSelectGstin: (gstin: string) => void;
+}) {
+  return (
+    <Dialog open={open} onClose={onClose} className="relative z-50">
+      <DialogBackdrop className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity" />
+      <div className="fixed inset-0 z-10 overflow-y-auto p-4 sm:p-6 md:p-20">
+        <DialogPanel className="mx-auto max-w-xl rounded-2xl bg-white p-6 shadow-2xl transition-all">
+          <div className="flex items-start justify-between gap-3 border-b border-[#EEF1F4] pb-4">
+            <div>
+              <DialogTitle className="text-lg font-black text-[#1F2933]">
+                Find Registered GSTINs by PAN
+              </DialogTitle>
+              <Description className="mt-1 text-xs font-semibold text-[#667085]">
+                Enter your 10-character Business or Proprietor PAN to discover state registrations.
+              </Description>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F1F3F5]"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="mt-4 space-y-4">
+            <div>
+              <label className="block text-xs font-black uppercase tracking-wider text-[#1F2933]">
+                PAN Number
+              </label>
+              <div className="mt-1.5 flex gap-2">
+                <input
+                  type="text"
+                  maxLength={10}
+                  value={panInput}
+                  onChange={(e) => onPanChange(e.target.value.toUpperCase())}
+                  placeholder="ABCDE1234F"
+                  className="h-11 flex-1 rounded-lg border border-[#D9E2EA] px-3 font-mono text-sm uppercase font-bold outline-none focus:border-[#ED3500]"
+                />
+                <Button
+                  type="button"
+                  disabled={isSearching || panInput.trim().length !== 10}
+                  onClick={onSearch}
+                  className="h-11"
+                >
+                  {isSearching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                  {isSearching ? "Searching..." : "Search"}
+                </Button>
+              </div>
+            </div>
+
+            {error ? (
+              <div className="rounded-lg border border-[#F5B7B7] bg-[#FDECEC] p-3 text-xs font-bold text-[#8A1F1F]">
+                {error}
+              </div>
+            ) : null}
+
+            {result?.gstinList && result.gstinList.length > 0 ? (
+              <div className="mt-4">
+                <p className="text-xs font-black uppercase text-[#667085]">
+                  Found {result.gstinList.length} GSTIN Registration(s)
+                </p>
+                <div className="mt-2 max-h-60 overflow-y-auto divide-y divide-[#EEF1F4] rounded-lg border border-[#E1E6EB]">
+                  {result.gstinList.map((item) => (
+                    <div
+                      key={item.gstin}
+                      className="flex items-center justify-between p-3 hover:bg-[#F8FAFC]"
+                    >
+                      <div>
+                        <p className="font-mono text-sm font-black text-[#1F2933]">
+                          {item.maskedGstin || item.gstin}
+                        </p>
+                        <p className="text-xs font-semibold text-[#667085]">
+                          {item.state} ({item.stateCode}) • {item.activeStatus}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={item.activeStatus.toLowerCase() === "active" ? "primary" : "outline"}
+                        onClick={() => onSelectGstin(item.gstin)}
+                      >
+                        Select & Verify
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </DialogPanel>
+      </div>
+    </Dialog>
   );
 }
 
@@ -972,11 +1715,11 @@ function SellerPolicyConsentDialog({
   onTermsChange,
   onPrivacyChange,
   onSellerPolicyChange,
-  onTermsReadChange,
-  onPrivacyReadChange,
-  onSellerPolicyReadChange,
-  onClose,
+  onTermsRead,
+  onPrivacyRead,
+  onSellerPolicyRead,
   onConfirm,
+  onClose,
 }: {
   open: boolean;
   termsAccepted: boolean;
@@ -986,231 +1729,169 @@ function SellerPolicyConsentDialog({
   privacyRead: boolean;
   sellerPolicyRead: boolean;
   submitting: boolean;
-  onTermsChange: (accepted: boolean) => void;
-  onPrivacyChange: (accepted: boolean) => void;
-  onSellerPolicyChange: (accepted: boolean) => void;
-  onTermsReadChange: (read: boolean) => void;
-  onPrivacyReadChange: (read: boolean) => void;
-  onSellerPolicyReadChange: (read: boolean) => void;
-  onClose: () => void;
+  onTermsChange: (checked: boolean) => void;
+  onPrivacyChange: (checked: boolean) => void;
+  onSellerPolicyChange: (checked: boolean) => void;
+  onTermsRead: () => void;
+  onPrivacyRead: () => void;
+  onSellerPolicyRead: () => void;
   onConfirm: () => void;
+  onClose: () => void;
 }) {
-  const consentComplete = termsAccepted && privacyAccepted && sellerPolicyAccepted;
+  const canConfirm =
+    termsAccepted && privacyAccepted && sellerPolicyAccepted && !submitting;
 
   return (
-    <Dialog open={open} onClose={onClose} className="relative z-[140]">
-      <DialogBackdrop
-        transition
-        className="fixed inset-0 bg-[#101828]/55 backdrop-blur-[2px] transition duration-200 data-closed:opacity-0"
-      />
-      <div className="fixed inset-0 w-screen overflow-y-auto px-4 py-6 sm:py-10">
-        <div className="flex min-h-full items-center justify-center">
-          <DialogPanel
-            transition
-            className="w-full max-w-lg overflow-hidden rounded-2xl border border-[#F4C7B8] bg-white shadow-2xl transition duration-200 data-closed:scale-95 data-closed:opacity-0"
-          >
-            <div className="h-1 bg-[#ED3500]" />
-            <div className="p-5 sm:p-6">
-              <div className="flex items-start gap-3">
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#FFF0EC] text-[#ED3500]">
-                  <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <div>
-                  <p className="text-xs font-black uppercase tracking-[0.14em] text-[#ED3500]">Final confirmation</p>
-                  <DialogTitle className="mt-1 text-xl font-black text-[#123A5A]">
-                    Accept policies to submit
-                  </DialogTitle>
-                  <Description className="mt-2 text-sm font-semibold leading-6 text-[#667085]">
-                    Review and accept all three policies before sending your 1HandIndia Seller Hub application. Please click each policy link to read and unlock its acceptance checkbox.
-                  </Description>
-                </div>
+    <Dialog open={open} onClose={() => !submitting && onClose()} className="relative z-50">
+      <DialogBackdrop className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity" />
+      <div className="fixed inset-0 z-10 overflow-y-auto p-4 sm:p-6 md:p-20">
+        <DialogPanel className="mx-auto max-w-2xl rounded-2xl bg-white p-6 shadow-2xl transition-all sm:p-8">
+          <div className="flex items-start justify-between gap-4 border-b border-[#EEF1F4] pb-5">
+            <div>
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#FFDDD2] bg-[#FFF4F0] px-3 py-0.5 text-xs font-bold text-[#ED3500]">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Mandatory Compliance</span>
               </div>
-
-              <div className="mt-5 rounded-xl border border-[#E1E6EB] bg-[#FAFBFC] p-4 text-xs font-semibold leading-5 text-[#667085]">
-                Your application includes identity, business, contact, tax, document, and operating-location information used for seller verification and marketplace operations.
-              </div>
-
-              <div className="mt-5 grid gap-3">
-                {/* 1. Terms and Conditions */}
-                <div
-                  className={`flex flex-col gap-2 rounded-xl border p-4 transition ${
-                    termsAccepted
-                      ? "border-[#ED3500] bg-[#FFF8F5]"
-                      : termsRead
-                        ? "border-[#D8E2EA] bg-[#FFFCFB]"
-                        : "border-[#E1E6EB] bg-[#F8FAFC]"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <label className={`flex items-start gap-3 select-none ${termsRead ? "cursor-pointer" : "cursor-not-allowed opacity-75"}`}>
-                      <input
-                        type="checkbox"
-                        checked={termsAccepted}
-                        disabled={!termsRead}
-                        onChange={(event) => onTermsChange(event.target.checked)}
-                        className="mt-0.5 h-5 w-5 shrink-0 accent-[#ED3500] disabled:cursor-not-allowed"
-                      />
-                      <span className="text-sm font-semibold leading-6 text-[#344054]">
-                        I have read and accept the{" "}
-                        <Link
-                          href="/terms-and-conditions"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => onTermsReadChange(true)}
-                          className="inline-flex items-center gap-1 font-black text-[#123A5A] underline decoration-[#ED3500]/40 underline-offset-2 hover:text-[#ED3500]"
-                        >
-                          Terms and Conditions
-                          <ExternalLink className="h-3 w-3 inline" />
-                        </Link>
-                        .
-                      </span>
-                    </label>
-                  </div>
-                  <div className="pl-8">
-                    {termsRead ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-[#E9F7F1] px-2 py-0.5 text-[11px] font-bold text-[#0F8A5F]">
-                        <Check className="h-3 w-3" /> Reviewed & unlocked
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-[#FFF0EC] px-2 py-0.5 text-[11px] font-bold text-[#ED3500]">
-                        Click link to review & unlock
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* 2. Privacy Policy */}
-                <div
-                  className={`flex flex-col gap-2 rounded-xl border p-4 transition ${
-                    privacyAccepted
-                      ? "border-[#ED3500] bg-[#FFF8F5]"
-                      : privacyRead
-                        ? "border-[#D8E2EA] bg-[#FFFCFB]"
-                        : "border-[#E1E6EB] bg-[#F8FAFC]"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <label className={`flex items-start gap-3 select-none ${privacyRead ? "cursor-pointer" : "cursor-not-allowed opacity-75"}`}>
-                      <input
-                        type="checkbox"
-                        checked={privacyAccepted}
-                        disabled={!privacyRead}
-                        onChange={(event) => onPrivacyChange(event.target.checked)}
-                        className="mt-0.5 h-5 w-5 shrink-0 accent-[#ED3500] disabled:cursor-not-allowed"
-                      />
-                      <span className="text-sm font-semibold leading-6 text-[#344054]">
-                        I have read and accept the{" "}
-                        <Link
-                          href="/privacy-policy"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => onPrivacyReadChange(true)}
-                          className="inline-flex items-center gap-1 font-black text-[#123A5A] underline decoration-[#ED3500]/40 underline-offset-2 hover:text-[#ED3500]"
-                        >
-                          Privacy Policy
-                          <ExternalLink className="h-3 w-3 inline" />
-                        </Link>
-                        .
-                      </span>
-                    </label>
-                  </div>
-                  <div className="pl-8">
-                    {privacyRead ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-[#E9F7F1] px-2 py-0.5 text-[11px] font-bold text-[#0F8A5F]">
-                        <Check className="h-3 w-3" /> Reviewed & unlocked
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-[#FFF0EC] px-2 py-0.5 text-[11px] font-bold text-[#ED3500]">
-                        Click link to review & unlock
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* 3. Seller Policy */}
-                <div
-                  className={`flex flex-col gap-2 rounded-xl border p-4 transition ${
-                    sellerPolicyAccepted
-                      ? "border-[#ED3500] bg-[#FFF8F5]"
-                      : sellerPolicyRead
-                        ? "border-[#D8E2EA] bg-[#FFFCFB]"
-                        : "border-[#E1E6EB] bg-[#F8FAFC]"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <label className={`flex items-start gap-3 select-none ${sellerPolicyRead ? "cursor-pointer" : "cursor-not-allowed opacity-75"}`}>
-                      <input
-                        type="checkbox"
-                        checked={sellerPolicyAccepted}
-                        disabled={!sellerPolicyRead}
-                        onChange={(event) => onSellerPolicyChange(event.target.checked)}
-                        className="mt-0.5 h-5 w-5 shrink-0 accent-[#ED3500] disabled:cursor-not-allowed"
-                      />
-                      <span className="text-sm font-semibold leading-6 text-[#344054]">
-                        I have read and accept the{" "}
-                        <Link
-                          href="/seller-policy"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => onSellerPolicyReadChange(true)}
-                          className="inline-flex items-center gap-1 font-black text-[#123A5A] underline decoration-[#ED3500]/40 underline-offset-2 hover:text-[#ED3500]"
-                        >
-                          Seller Policy
-                          <ExternalLink className="h-3 w-3 inline" />
-                        </Link>
-                        .
-                      </span>
-                    </label>
-                  </div>
-                  <div className="pl-8">
-                    {sellerPolicyRead ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-[#E9F7F1] px-2 py-0.5 text-[11px] font-bold text-[#0F8A5F]">
-                        <Check className="h-3 w-3" /> Reviewed & unlocked
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-[#FFF0EC] px-2 py-0.5 text-[11px] font-bold text-[#ED3500]">
-                        Click link to review & unlock
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                <Button type="button" variant="outline" onClick={onClose}>
-                  Go back
-                </Button>
-                <Button type="button" disabled={!consentComplete || submitting} onClick={onConfirm}>
-                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                  {submitting ? "Submitting..." : "Accept and submit"}
-                </Button>
-              </div>
+              <DialogTitle className="mt-2 text-xl font-black text-[#123A5A]">
+                Review and accept 1HandIndia seller policies
+              </DialogTitle>
+              <Description className="mt-1 text-sm font-semibold text-[#667085]">
+                To complete your seller registration, please review and accept our marketplace policies.
+              </Description>
             </div>
-          </DialogPanel>
-        </div>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={submitting}
+              className="rounded-lg p-2 text-[#667085] hover:bg-[#F1F3F5] hover:text-[#1F2933] disabled:opacity-50"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="mt-6 space-y-4">
+            <div className="rounded-xl border border-[#DCE3E8] bg-[#F8FAFC] p-4">
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={termsAccepted}
+                  onChange={(e) => onTermsChange(e.target.checked)}
+                  disabled={submitting}
+                  className="mt-1 h-4 w-4 rounded border-[#CBD5E1] text-[#ED3500] focus:ring-[#ED3500]"
+                />
+                <span className="text-xs font-semibold leading-5 text-[#334155]">
+                  I have read and agree to the{" "}
+                  <Link
+                    href="https://1handindia.com/terms-and-conditions"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={onTermsRead}
+                    className="font-bold text-[#ED3500] hover:underline"
+                  >
+                    Terms & Conditions <ExternalLink className="inline h-3 w-3" />
+                  </Link>
+                  .
+                </span>
+              </label>
+            </div>
+
+            <div className="rounded-xl border border-[#DCE3E8] bg-[#F8FAFC] p-4">
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={privacyAccepted}
+                  onChange={(e) => onPrivacyChange(e.target.checked)}
+                  disabled={submitting}
+                  className="mt-1 h-4 w-4 rounded border-[#CBD5E1] text-[#ED3500] focus:ring-[#ED3500]"
+                />
+                <span className="text-xs font-semibold leading-5 text-[#334155]">
+                  I have read and agree to the{" "}
+                  <Link
+                    href="https://1handindia.com/privacy-policy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={onPrivacyRead}
+                    className="font-bold text-[#ED3500] hover:underline"
+                  >
+                    Privacy Policy <ExternalLink className="inline h-3 w-3" />
+                  </Link>
+                  .
+                </span>
+              </label>
+            </div>
+
+            <div className="rounded-xl border border-[#DCE3E8] bg-[#F8FAFC] p-4">
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={sellerPolicyAccepted}
+                  onChange={(e) => onSellerPolicyChange(e.target.checked)}
+                  disabled={submitting}
+                  className="mt-1 h-4 w-4 rounded border-[#CBD5E1] text-[#ED3500] focus:ring-[#ED3500]"
+                />
+                <span className="text-xs font-semibold leading-5 text-[#334155]">
+                  I agree to 1HandIndia&apos;s{" "}
+                  <Link
+                    href="https://1handindia.com/seller-policy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={onSellerPolicyRead}
+                    className="font-bold text-[#ED3500] hover:underline"
+                  >
+                    Seller Policy <ExternalLink className="inline h-3 w-3" />
+                  </Link>
+                  ,{" "}
+                  <Link
+                    href="https://1handindia.com/shipping-policy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold text-[#ED3500] hover:underline"
+                  >
+                    Shipping Policy
+                  </Link>
+                  , and{" "}
+                  <Link
+                    href="https://1handindia.com/refund-return-policy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold text-[#ED3500] hover:underline"
+                  >
+                    Return & Refund Policy
+                  </Link>
+                  .
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div className="mt-8 flex justify-end gap-3 border-t border-[#EEF1F4] pt-5">
+            <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
+              Cancel
+            </Button>
+            <Button type="button" disabled={!canConfirm} onClick={onConfirm}>
+              {submitting ? "Submitting..." : "Accept & Submit Profile"}
+            </Button>
+          </div>
+        </DialogPanel>
       </div>
     </Dialog>
   );
 }
 
-type OnboardingStatusValue = {
-  emailVerified: boolean;
-  idVerified: boolean;
-  signatureVerified: boolean;
-  displayNameReady: boolean;
-  pickupAddressReady: boolean;
-  productListingCreated: boolean;
-  serviceListingCreated: boolean;
-  stockAdded: boolean;
-};
-
-type OnboardingStatusItemState = "complete" | "current" | "pending";
-
 function OnboardingCompletionStatus({
   status,
   commerceMode,
 }: {
-  status: OnboardingStatusValue;
+  status: {
+    emailVerified: boolean;
+    idVerified: boolean;
+    signatureVerified: boolean;
+    displayNameReady: boolean;
+    pickupAddressReady: boolean;
+    productListingCreated: boolean;
+    serviceListingCreated: boolean;
+    stockAdded: boolean;
+  };
   commerceMode: SellerRegistrationMode;
 }) {
   const serviceOnly = isServiceOnlyMode(commerceMode);
@@ -1334,6 +2015,8 @@ function OnboardingCompletionStatus({
     </section>
   );
 }
+
+type OnboardingStatusItemState = "complete" | "current" | "pending";
 
 function OnboardingCompletionItem({
   label,

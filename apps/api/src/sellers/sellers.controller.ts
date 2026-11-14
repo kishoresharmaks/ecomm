@@ -8,6 +8,7 @@ import { RoleCode } from "@indihub/database";
 import { CreateSellerOnboardingDto } from "./dto/create-seller-registration.dto";
 import { PublicSellerQueryDto } from "./dto/public-seller-query.dto";
 import { UpdateMySellerCapabilitiesDto } from "./dto/seller-profile.dto";
+import { VerifyGstinRequestDto, VerifyGstFromPanRequestDto } from "./dto/seller-gst-verification.dto";
 import { SellersService } from "./sellers.service";
 
 @ApiTags("sellers")
@@ -20,6 +21,26 @@ export class SellersController {
   @ApiCreatedResponse({ description: "Seller registration submitted for admin approval." })
   registerSeller(@CurrentUser() actor: RequestUser, @Body() dto: CreateSellerOnboardingDto) {
     return this.sellersService.registerSeller(actor, dto);
+  }
+
+  @Post("onboarding/verify-gst")
+  @ApiOperation({ summary: "Verify a seller's 15-character GSTIN against official GSTN records via Bulkpe." })
+  @ApiCreatedResponse({ description: "GSTIN verification and entity details." })
+  verifyGstin(
+    @CurrentUser() actor: RequestUser,
+    @Body() dto: VerifyGstinRequestDto,
+  ) {
+    return this.sellersService.verifyGstinForOnboarding(actor, dto);
+  }
+
+  @Post("onboarding/gst-from-pan")
+  @ApiOperation({ summary: "Discover registered state GSTINs for an authenticated seller from their PAN via Bulkpe." })
+  @ApiCreatedResponse({ description: "State GSTIN discovery results." })
+  verifyGstFromPan(
+    @CurrentUser() actor: RequestUser,
+    @Body() dto: VerifyGstFromPanRequestDto,
+  ) {
+    return this.sellersService.verifyGstFromPanForOnboarding(actor, dto);
   }
 
   @Roles(RoleCode.SELLER)

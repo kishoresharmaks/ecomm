@@ -1,12 +1,13 @@
 import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req, Res, StreamableFile } from "@nestjs/common";
 import { ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { createReadStream } from "node:fs";
-import { RoleCode } from "@indihub/database";
+import { GstTriggerType, RoleCode } from "@indihub/database";
 import type { Response } from "express";
 import { CurrentUser } from "../../auth/decorators/current-user.decorator";
 import { Roles } from "../../auth/decorators/roles.decorator";
 import type { RequestUser } from "../../auth/types/indihub-request";
 import { AdminSellersService } from "./admin-sellers.service";
+import { SellersService } from "../../sellers/sellers.service";
 import {
   SellerApprovalDto,
   SellerDocumentStatusDto,
@@ -27,7 +28,24 @@ type ImpersonateBodyDto = {
 @Roles(RoleCode.ADMIN)
 @Controller("admin/sellers")
 export class AdminSellersController {
-  constructor(@Inject(AdminSellersService) private readonly adminSellersService: AdminSellersService) {}
+  constructor(
+    @Inject(AdminSellersService) private readonly adminSellersService: AdminSellersService,
+    @Inject(SellersService) private readonly sellersService: SellersService,
+  ) {}
+
+  @Post(":sellerId/reverify-gst")
+  @ApiOperation({ summary: "Manually trigger GST status re-verification for a seller." })
+  @ApiOkResponse({ description: "Updated seller GST verification state." })
+  reverifySellerGst(
+    @Param("sellerId") sellerId: string,
+    @CurrentUser() currentUser: RequestUser,
+  ) {
+    return this.sellersService.reverifySellerGst(
+      sellerId,
+      GstTriggerType.ADMIN_MANUAL_TRIGGER,
+      currentUser.id,
+    );
+  }
 
   @Get()
   @ApiOperation({ summary: "List sellers for admin management." })

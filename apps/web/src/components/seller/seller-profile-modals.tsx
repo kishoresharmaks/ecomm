@@ -2,17 +2,19 @@
 
 import { type ComponentType, type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Description, Dialog, DialogBackdrop, DialogPanel, DialogTitle } from "@headlessui/react";
-import { LocateFixed, Loader2, X } from "lucide-react";
+import { LocateFixed, Loader2, X, CheckCircle2, ShieldCheck } from "lucide-react";
 import { Button, StatusBadge } from "@indihub/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { LocationFields } from "@/components/locations/location-fields";
 import {
   updateSellerProfile,
+  verifySellerGstin,
   type SellerBusinessType,
   type SellerProfile,
   type SellerProfilePayload,
   type SellerTaxRegistrationStatus,
   type SellerVerificationDocument,
+  type VerifiedGstDetails,
 } from "@/lib/seller-api";
 import { userFacingApiErrorMessage, type IndihubAuthHeaders } from "@/lib/api";
 import type { LocationSource } from "@/lib/maps-api";
@@ -156,13 +158,55 @@ export function EditStoreDetailsModal({
       profile?.profile?.taxRegistrationStatus ??
         (profile?.profile?.gstNumber ? "GST_REGISTERED" : "NOT_REGISTERED"),
     );
+  const [gstinInput, setGstinInput] = useState(profile?.profile?.gstNumber ?? "");
+  const [isVerifyingGst, setIsVerifyingGst] = useState(false);
+  const [verifiedGst, setVerifiedGst] = useState<VerifiedGstDetails | null>(null);
+  const [gstVerifyError, setGstVerifyError] = useState<string | null>(null);
+  const [businessLegalName, setBusinessLegalName] = useState(profile?.profile?.businessLegalName ?? "");
+  const [panNumber, setPanNumber] = useState(profile?.profile?.panNumber ?? "");
+  const [businessType, setBusinessType] = useState<SellerBusinessType | "">(profile?.profile?.businessType ?? "");
 
   useEffect(() => {
     setTaxRegistrationStatus(
       profile?.profile?.taxRegistrationStatus ??
         (profile?.profile?.gstNumber ? "GST_REGISTERED" : "NOT_REGISTERED"),
     );
+    setGstinInput(profile?.profile?.gstNumber ?? "");
+    setBusinessLegalName(profile?.profile?.businessLegalName ?? "");
+    setPanNumber(profile?.profile?.panNumber ?? "");
+    setBusinessType(profile?.profile?.businessType ?? "");
+    setVerifiedGst(null);
+    setGstVerifyError(null);
   }, [profile]);
+
+  async function handleVerifyGstin() {
+    const raw = gstinInput.trim().toUpperCase();
+    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(raw)) {
+      setGstVerifyError("Please enter a valid 15-character Indian GSTIN.");
+      return;
+    }
+
+    setIsVerifyingGst(true);
+    setGstVerifyError(null);
+
+    try {
+      const res = await verifySellerGstin(authHeaders, { gstin: raw });
+      if (res.verified) {
+        setVerifiedGst(res);
+        setGstinInput(res.gstin || raw);
+        if (res.legalName) setBusinessLegalName(res.legalName);
+        if (res.pan) setPanNumber(res.pan);
+        if (res.businessType) setBusinessType(res.businessType);
+        if (res.taxRegistrationStatus) setTaxRegistrationStatus(res.taxRegistrationStatus);
+      } else {
+        setGstVerifyError(res.message || res.reason || "GST verification failed.");
+      }
+    } catch (err) {
+      setGstVerifyError(userFacingApiErrorMessage(err));
+    } finally {
+      setIsVerifyingGst(false);
+    }
+  }
 
   const mutation = useMutation({
     mutationFn: (payload: SellerProfilePayload) => updateSellerProfile(authHeaders, payload),
@@ -187,13 +231,19 @@ export function EditStoreDetailsModal({
       logoUrl,
       bannerUrl,
       description: optionalFormValue(form, "description"),
-      businessLegalName: optionalFormValue(form, "businessLegalName"),
-      businessType: optionalFormValue(form, "businessType") as SellerBusinessType | undefined,
+      businessLegalName: businessLegalName || optionalFormValue(form, "businessLegalName"),
+      businessType: (businessType || optionalFormValue(form, "businessType") || undefined) as SellerBusinessType | undefined,
       taxRegistrationStatus,
       ...(taxRegistrationStatus !== "NOT_REGISTERED"
-        ? { gstNumber: optionalFormValue(form, "gstNumber")?.toUpperCase() }
+        ? { gstNumber: (gstinInput.trim() || optionalFormValue(form, "gstNumber"))?.toUpperCase() }
         : {}),
-      panNumber: optionalFormValue(form, "panNumber")?.toUpperCase(),
+      panNumber: (panNumber.trim() || optionalFormValue(form, "panNumber"))?.toUpperCase(),
+      ...(verifiedGst?.verificationReference
+        ? {
+            gstVerificationReference: verifiedGst.verificationReference,
+            gstVerificationIdempotencyKey: verifiedGst.idempotencyKey,
+          }
+        : {}),
       contactName: formValue(form, "contactName"),
       contactPhone: formValue(form, "contactPhone"),
       contactEmail: formValue(form, "contactEmail"),
@@ -212,7 +262,12 @@ export function EditStoreDetailsModal({
         <div className="max-h-[60vh] overflow-y-auto px-6 py-5">
           <div className="grid gap-4 md:grid-cols-2">
             <SellerField label="Store name" name="storeName" required defaultValue={profile?.storeName} />
-            <SellerField label="Business legal name" name="businessLegalName" defaultValue={profile?.profile?.businessLegalName} />
+            <SellerField
+              label="Business legal name"
+              name="businessLegalName"
+              value={businessLegalName}
+              onChange={(val) => setBusinessLegalName(val)}
+            />
             <div className="block">
               <div className="flex items-center gap-1.5">
                 <label
@@ -229,7 +284,8 @@ export function EditStoreDetailsModal({
               <select
                 id="seller-profile-business-type"
                 name="businessType"
-                defaultValue={profile?.profile?.businessType ?? ""}
+                value={businessType}
+                onChange={(e) => setBusinessType(e.target.value as SellerBusinessType)}
                 className="mt-1 h-11 w-full rounded-md border border-[#D8E2EA] bg-[#F8FAFC] px-3 text-sm font-semibold text-[#1F2933] outline-none focus:border-[#ED3500] focus:bg-white"
               >
                 <option value="">Select business type</option>
@@ -267,23 +323,70 @@ export function EditStoreDetailsModal({
               </select>
             </div>
             {taxRegistrationStatus !== "NOT_REGISTERED" ? (
-              <SellerField
-                label="GST number"
-                name="gstNumber"
-                required
-                defaultValue={profile?.profile?.gstNumber}
-                info={
-                  <SellerInfoHint label="GST number">
-                    Enter the 15-character GSTIN belonging to the selected legal entity or
-                    proprietor. It is required for regular and composition registrations.
-                  </SellerInfoHint>
-                }
-              />
+              <div className="space-y-2 md:col-span-2 rounded-xl border border-[#D8E2EA] bg-[#F8FAFC] p-3.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <label
+                      htmlFor="seller-profile-gst-number"
+                      className="block text-xs font-bold uppercase tracking-wide text-[#667085]"
+                    >
+                      GST number (GSTIN)
+                    </label>
+                    <SellerInfoHint label="GST number">
+                      Enter the 15-character GSTIN. Automated verification connects to the GST portal to validate active status and statutory compliance.
+                    </SellerInfoHint>
+                  </div>
+                  {profile?.gstVerification?.status === "VERIFIED" && !verifiedGst && (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0F8A5F]">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Active Verified
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    id="seller-profile-gst-number"
+                    name="gstNumber"
+                    type="text"
+                    maxLength={15}
+                    value={gstinInput}
+                    onChange={(e) => {
+                      setGstinInput(e.target.value.toUpperCase());
+                      setGstVerifyError(null);
+                    }}
+                    placeholder="29AAJCC6663M1ZA"
+                    className="h-11 flex-1 rounded-md border border-[#D8E2EA] bg-white px-3 font-mono text-sm uppercase font-bold text-[#1F2933] outline-none focus:border-[#ED3500]"
+                  />
+                  <Button
+                    type="button"
+                    disabled={isVerifyingGst || gstinInput.trim().length !== 15}
+                    onClick={() => void handleVerifyGstin()}
+                    className="h-11 shrink-0"
+                  >
+                    {isVerifyingGst ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                    {isVerifyingGst ? "Verifying..." : "Verify GSTIN"}
+                  </Button>
+                </div>
+
+                {gstVerifyError && (
+                  <p className="text-xs font-bold text-[#B42318]">{gstVerifyError}</p>
+                )}
+
+                {verifiedGst?.verified && (
+                  <div className="rounded-lg border border-[#B8E5CE] bg-[#F0FDF6] p-3 text-xs">
+                    <p className="font-black text-[#0F8A5F]">✓ Verified Active GSTIN ({verifiedGst.gstin})</p>
+                    <p className="mt-1 text-[#526271]">
+                      Legal: <strong>{verifiedGst.legalName || "—"}</strong> | Trade: <strong>{verifiedGst.tradeName || "—"}</strong>
+                    </p>
+                  </div>
+                )}
+              </div>
             ) : null}
             <SellerField
               label="PAN number"
               name="panNumber"
-              defaultValue={profile?.profile?.panNumber}
+              value={panNumber}
+              onChange={(val) => setPanNumber(val.toUpperCase())}
               info={
                 <SellerInfoHint label="PAN number">
                   Enter the PAN belonging to the selected business or proprietor. It is used for

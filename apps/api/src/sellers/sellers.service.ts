@@ -52,6 +52,9 @@ import { PublicSellerQueryDto } from "./dto/public-seller-query.dto";
 import { UpdateMySellerCapabilitiesDto, UpdateSellerProfileDto } from "./dto/seller-profile.dto";
 import { RegisterSellerPushTokenDto, RevokeSellerPushTokenDto } from "./dto/seller-push-token.dto";
 import { SellerSubscriptionsService } from "./seller-subscriptions.service";
+import { BulkpeGstService } from "./providers/bulkpe-gst.service";
+import { VerifyGstinRequestDto, VerifyGstFromPanRequestDto } from "./dto/seller-gst-verification.dto";
+import { GstVerificationStatus, GstTriggerType } from "@indihub/database";
 
 const publicSellerProfileSelect = {
   logoUrl: true,
@@ -136,6 +139,7 @@ const sellerProfileInclude = {
     orderBy: { providerCode: "asc" },
   },
   documents: true,
+  gstVerification: true,
   subscriptionPlan: true,
   subscriptions: {
     where: { isCurrent: true },
@@ -168,6 +172,9 @@ export class SellersService {
     @Optional()
     @Inject(StorefrontService)
     private readonly storefrontService?: StorefrontService,
+    @Optional()
+    @Inject(BulkpeGstService)
+    private readonly bulkpeGstService?: BulkpeGstService,
   ) {}
 
   async registerSeller(actor: RequestUser, dto: CreateSellerOnboardingDto) {
@@ -179,9 +186,11 @@ export class SellersService {
       dto.taxRegistrationStatus,
       dto.gstNumber,
     );
+    const isGstWaived = Boolean(dto.gstVerificationReference && taxRegistration.gstNumber);
     this.assertRequiredSellerDocuments(
       taxRegistration.status,
       documents.map((document) => document.documentType),
+      isGstWaived,
     );
     const seller = await this.prisma.client.$transaction(async (tx) => {
       const existingSeller = await tx.seller.findUnique({ where: { userId: actor.id } });
@@ -263,6 +272,67 @@ export class SellersService {
           contactEmail: user.email,
         },
       });
+
+      if (isGstWaived && taxRegistration.gstNumber) {
+        const reverifyDays = Number(process.env.GST_REVERIFY_INTERVAL_DAYS) || 90;
+        const expiresAt = new Date(Date.now() + reverifyDays * 86400000);
+        const verification = await tx.sellerGstVerification.create({
+          data: {
+            sellerId: seller.id,
+            gstin: taxRegistration.gstNumber,
+            panNumber: this.normalizePanNumber(dto.panNumber) || "",
+            legalName: dto.businessLegalName || dto.storeName,
+            tradeName: dto.storeName,
+            businessType: dto.businessType ?? null,
+            taxRegistrationStatus: taxRegistration.status,
+            gstinStatus: "Active",
+            status: GstVerificationStatus.VERIFIED,
+            verifiedAt: new Date(),
+            expiresAt,
+            lastReverifiedAt: new Date(),
+          },
+        });
+
+        await tx.sellerGstVerificationHistory.create({
+          data: {
+            verificationId: verification.id,
+            sellerId: seller.id,
+            idempotencyKey: dto.gstVerificationIdempotencyKey || `op_gst_reg_${seller.id}`,
+            triggerType: GstTriggerType.ONBOARDING_INITIAL,
+            provider: "BULKPE",
+            providerReference: dto.gstVerificationReference || `ref_${Date.now()}`,
+            gstinQueried: taxRegistration.gstNumber,
+            panQueried: this.normalizePanNumber(dto.panNumber),
+            statusReturned: "Active",
+            isSuccess: true,
+            rawResponseSnapshot: {
+              gstin: taxRegistration.gstNumber,
+              legalName: dto.businessLegalName,
+              tradeName: dto.storeName,
+              panNumber: this.normalizePanNumber(dto.panNumber),
+              status: "Active",
+              verifiedAt: new Date().toISOString(),
+            },
+            actorUserId: actor.id,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actor: { connect: { id: actor.id } },
+            action: "seller.gst_verified",
+            entityType: "seller",
+            entityId: seller.id,
+            newValue: {
+              gstin: taxRegistration.gstNumber,
+              legalName: dto.businessLegalName,
+              panNumber: this.normalizePanNumber(dto.panNumber),
+              status: "Active",
+              reference: dto.gstVerificationReference,
+            },
+          },
+        });
+      }
 
       await tx.sellerAddress.create({
         data: {
@@ -356,6 +426,30 @@ export class SellersService {
 
     await this.enqueueSellerSearchIndex(seller.id, "seller-registration-submitted");
     return seller;
+  }
+
+  async verifyGstinForOnboarding(actor: RequestUser, dto: VerifyGstinRequestDto) {
+    if (!this.bulkpeGstService) {
+      return {
+        verified: false,
+        fallbackToManual: true,
+        reason: "PROVIDER_DISABLED",
+        message: "Automated GST verification is not configured.",
+      };
+    }
+    return this.bulkpeGstService.verifyGstin(dto.gstin, dto.idempotencyKey);
+  }
+
+  async verifyGstFromPanForOnboarding(actor: RequestUser, dto: VerifyGstFromPanRequestDto) {
+    if (!this.bulkpeGstService) {
+      return {
+        verified: false,
+        fallbackToManual: true,
+        reason: "PROVIDER_DISABLED",
+        message: "Automated PAN discovery is not configured.",
+      };
+    }
+    return this.bulkpeGstService.verifyGstFromPan(dto.pan, dto.idempotencyKey);
   }
 
   private resolveRegistrationCapabilities(dto: CreateSellerOnboardingDto) {
@@ -933,7 +1027,10 @@ export class SellersService {
             ? SellerTaxRegistrationStatus.GST_REGISTERED
             : SellerTaxRegistrationStatus.NOT_REGISTERED)) ||
         taxRegistration.gstNumber !== (existing.profile?.gstNumber ?? null));
-    const requiredDocuments = this.requiredSellerDocumentTypes(taxRegistration.status);
+    const isExistingGstVerified =
+      existing.gstVerification?.status === GstVerificationStatus.VERIFIED && !taxIdentityChanged;
+    const isGstWaived = isExistingGstVerified || Boolean(dto.gstVerificationReference);
+    const requiredDocuments = this.requiredSellerDocumentTypes(taxRegistration.status, isGstWaived);
     const requiredDocumentReplaced = submittedDocumentTypes.some((documentType) =>
       requiredDocuments.includes(documentType),
     );
@@ -957,7 +1054,7 @@ export class SellersService {
       (taxIdentityChanged || requiredDocumentReplaced);
 
     if (taxIdentityChanged || dto.documents !== undefined) {
-      this.assertRequiredSellerDocuments(taxRegistration.status, availableDocumentTypes);
+      this.assertRequiredSellerDocuments(taxRegistration.status, availableDocumentTypes, isGstWaived);
     }
     if (dto.courierSettings !== undefined && courierSettings.length) {
       const configuredProviders = await this.prisma.client.courierProviderSetting.findMany({
@@ -1044,6 +1141,80 @@ export class SellersService {
             contactPhone:
               dto.contactPhone ?? existing.profile?.contactPhone ?? existing.user.phone ?? "",
             contactEmail: dto.contactEmail ?? existing.profile?.contactEmail ?? existing.user.email,
+          },
+        });
+      }
+
+      if (dto.gstVerificationReference && taxRegistration.gstNumber) {
+        const reverifyDays = Number(process.env.GST_REVERIFY_INTERVAL_DAYS) || 90;
+        const expiresAt = new Date(Date.now() + reverifyDays * 86400000);
+        const verification = await tx.sellerGstVerification.upsert({
+          where: { sellerId: existing.id },
+          update: {
+            gstin: taxRegistration.gstNumber,
+            panNumber: this.normalizePanNumber(dto.panNumber) || existing.profile?.panNumber || "",
+            legalName: dto.businessLegalName || existing.profile?.businessLegalName || existing.storeName,
+            tradeName: existing.storeName,
+            businessType: businessType ?? existing.profile?.businessType ?? null,
+            taxRegistrationStatus: taxRegistration.status,
+            gstinStatus: "Active",
+            status: GstVerificationStatus.VERIFIED,
+            verifiedAt: new Date(),
+            expiresAt,
+            lastReverifiedAt: new Date(),
+          },
+          create: {
+            sellerId: existing.id,
+            gstin: taxRegistration.gstNumber,
+            panNumber: this.normalizePanNumber(dto.panNumber) || "",
+            legalName: dto.businessLegalName || existing.storeName,
+            tradeName: existing.storeName,
+            businessType: businessType ?? null,
+            taxRegistrationStatus: taxRegistration.status,
+            gstinStatus: "Active",
+            status: GstVerificationStatus.VERIFIED,
+            verifiedAt: new Date(),
+            expiresAt,
+            lastReverifiedAt: new Date(),
+          },
+        });
+
+        await tx.sellerGstVerificationHistory.create({
+          data: {
+            verificationId: verification.id,
+            sellerId: existing.id,
+            idempotencyKey: dto.gstVerificationIdempotencyKey || `op_gst_update_${existing.id}_${Date.now()}`,
+            triggerType: GstTriggerType.STORE_PROFILE_UPDATE,
+            provider: "BULKPE",
+            providerReference: dto.gstVerificationReference,
+            gstinQueried: taxRegistration.gstNumber,
+            panQueried: this.normalizePanNumber(dto.panNumber),
+            statusReturned: "Active",
+            isSuccess: true,
+            rawResponseSnapshot: {
+              gstin: taxRegistration.gstNumber,
+              legalName: dto.businessLegalName,
+              tradeName: existing.storeName,
+              panNumber: this.normalizePanNumber(dto.panNumber),
+              status: "Active",
+              verifiedAt: new Date().toISOString(),
+            },
+            actorUserId: actor.id,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actor: { connect: { id: actor.id } },
+            action: "seller.gst.verified",
+            entityType: "seller_gst_verification",
+            entityId: verification.id,
+            newValue: {
+              gstin: taxRegistration.gstNumber,
+              status: GstVerificationStatus.VERIFIED,
+              provider: "BULKPE",
+              triggerType: GstTriggerType.STORE_PROFILE_UPDATE,
+            },
           },
         });
       }
@@ -1616,6 +1787,21 @@ export class SellersService {
         createdAt: document.createdAt,
         updatedAt: document.updatedAt,
       })),
+      gstVerification: seller.gstVerification
+        ? {
+            id: seller.gstVerification.id,
+            gstin: seller.gstVerification.gstin,
+            legalName: seller.gstVerification.legalName,
+            tradeName: seller.gstVerification.tradeName,
+            panNumber: seller.gstVerification.panNumber,
+            businessType: seller.gstVerification.businessType,
+            taxRegistrationStatus: seller.gstVerification.taxRegistrationStatus,
+            gstinStatus: seller.gstVerification.gstinStatus,
+            status: seller.gstVerification.status,
+            verifiedAt: seller.gstVerification.verifiedAt,
+            expiresAt: seller.gstVerification.expiresAt,
+          }
+        : null,
       subscriptionPlan: this.toSellerSubscriptionPlanResponse(seller.subscriptionPlan),
       subscriptions: seller.subscriptions.map((subscription) => ({
         status: subscription.status,
@@ -1819,10 +2005,10 @@ export class SellersService {
     return { status: resolvedStatus, gstNumber: normalizedGstin };
   }
 
-  private requiredSellerDocumentTypes(status: SellerTaxRegistrationStatus): string[] {
+  private requiredSellerDocumentTypes(status: SellerTaxRegistrationStatus, isGstWaived = false): string[] {
     return [
       ...baseRequiredSellerDocumentTypes,
-      ...(status === SellerTaxRegistrationStatus.NOT_REGISTERED
+      ...(status === SellerTaxRegistrationStatus.NOT_REGISTERED || isGstWaived
         ? []
         : ["GST_CERTIFICATE"]),
     ];
@@ -1831,9 +2017,10 @@ export class SellersService {
   private assertRequiredSellerDocuments(
     status: SellerTaxRegistrationStatus,
     documentTypes: string[],
+    isGstWaived = false,
   ) {
     const available = new Set(documentTypes.map((documentType) => documentType.toUpperCase()));
-    const missing = this.requiredSellerDocumentTypes(status).filter(
+    const missing = this.requiredSellerDocumentTypes(status, isGstWaived).filter(
       (documentType) => !available.has(documentType),
     );
     if (missing.length) {
@@ -1994,5 +2181,260 @@ export class SellersService {
         return normalized;
       })
       .filter((area): area is NonNullable<typeof area> => Boolean(area));
+  }
+
+  async reverifySellerGst(
+    sellerId: string,
+    trigger: GstTriggerType = GstTriggerType.ADMIN_MANUAL_TRIGGER,
+    actorUserId?: string,
+  ) {
+    if (!this.bulkpeGstService) {
+      throw new BadRequestException("GST verification service is unavailable.");
+    }
+
+    const seller = await this.prisma.client.seller.findUnique({
+      where: { id: sellerId },
+      include: {
+        profile: true,
+        gstVerification: true,
+      },
+    });
+
+    if (!seller) {
+      throw new NotFoundException(`Seller ${sellerId} not found.`);
+    }
+
+    const gstin = seller.gstVerification?.gstin || seller.profile?.gstNumber;
+    if (!gstin) {
+      throw new BadRequestException("Seller does not have a GST registration number to re-verify.");
+    }
+
+    const panNumber = seller.gstVerification?.panNumber || seller.profile?.panNumber || gstin.slice(2, 12);
+    const opId = `op_reverify_${trigger.toLowerCase()}_${sellerId}_${Date.now()}`;
+
+    try {
+      const verification = await this.bulkpeGstService.verifyGstin(gstin, opId);
+
+      if (!verification.verified) {
+        return this.handleReverificationGraceOrFailure(
+          seller.gstVerification,
+          sellerId,
+          gstin,
+          panNumber,
+          trigger,
+          opId,
+          verification.message || "Bulkpe returned failure status",
+          actorUserId,
+        );
+      }
+
+      const { legalName, tradeName, businessType, gstinStatus, verificationReference, discrepancyNote } = verification;
+      const normalizedStatus = (gstinStatus || "").trim().toLowerCase();
+      const isActive = normalizedStatus === "active";
+
+      let newStatus: GstVerificationStatus = GstVerificationStatus.VERIFIED;
+      let notes: string | null = discrepancyNote ?? null;
+
+      if (!isActive) {
+        if (normalizedStatus.includes("suspend")) {
+          newStatus = GstVerificationStatus.FLAGGED_FOR_REVIEW;
+          notes = `GSTIN status changed to Suspended (${gstinStatus}) on GSTN`;
+        } else if (normalizedStatus.includes("cancel")) {
+          newStatus = GstVerificationStatus.FLAGGED_FOR_REVIEW;
+          notes = `GSTIN status changed to Cancelled (${gstinStatus}) on GSTN`;
+        } else {
+          newStatus = GstVerificationStatus.FLAGGED_FOR_REVIEW;
+          notes = `GSTIN status is non-active: ${gstinStatus}`;
+        }
+      }
+
+      const reverifyIntervalDays = Number(process.env.GST_REVERIFY_INTERVAL_DAYS ?? 90);
+      const expiresAt = isActive ? new Date(Date.now() + reverifyIntervalDays * 86400 * 1000) : null;
+
+      return await this.prisma.client.$transaction(async (tx) => {
+        const record = await tx.sellerGstVerification.upsert({
+          where: { sellerId },
+          create: {
+            sellerId,
+            gstin,
+            panNumber,
+            legalName: legalName || seller.profile?.businessLegalName || seller.storeName,
+            tradeName: tradeName || seller.storeName,
+            constitution: null,
+            businessType: businessType ?? seller.profile?.businessType ?? null,
+            taxRegistrationStatus: seller.profile?.taxRegistrationStatus ?? SellerTaxRegistrationStatus.GST_REGISTERED,
+            gstinStatus: gstinStatus || "Active",
+            status: newStatus,
+            verifiedAt: new Date(),
+            lastReverifiedAt: new Date(),
+            expiresAt,
+            latestAttemptId: verificationReference ?? null,
+          },
+          update: {
+            ...(legalName ? { legalName } : {}),
+            ...(tradeName ? { tradeName } : {}),
+            ...(businessType ? { businessType } : {}),
+            ...(gstinStatus ? { gstinStatus } : {}),
+            status: newStatus,
+            lastReverifiedAt: new Date(),
+            expiresAt,
+            ...(verificationReference ? { latestAttemptId: verificationReference } : {}),
+          },
+        });
+
+        await tx.sellerGstVerificationHistory.create({
+          data: {
+            verificationId: record.id,
+            sellerId,
+            idempotencyKey: opId,
+            triggerType: trigger,
+            provider: "BULKPE",
+            providerReference: verificationReference || `reverify_${Date.now()}`,
+            gstinQueried: gstin,
+            panQueried: panNumber,
+            statusReturned: gstinStatus || "UNKNOWN",
+            isSuccess: isActive,
+            rawResponseSnapshot: {
+              gstin,
+              legalName,
+              tradeName,
+              gstinStatus,
+              verificationReference,
+            },
+            discrepancyNotes: notes,
+            actorUserId: actorUserId ?? null,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            entityType: "seller",
+            entityId: sellerId,
+            action: "seller.gst_reverified",
+            ...(actorUserId ? { actor: { connect: { id: actorUserId } } } : {}),
+            newValue: {
+              trigger,
+              gstin,
+              status: newStatus,
+              gstinStatus: gstinStatus ?? "UNKNOWN",
+              verificationReference: verificationReference ?? null,
+              notes,
+            },
+          },
+        });
+
+        return record;
+      });
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : "Provider re-verification connection error";
+      return this.handleReverificationGraceOrFailure(
+        seller.gstVerification,
+        sellerId,
+        gstin,
+        panNumber,
+        trigger,
+        opId,
+        errorMsg,
+        actorUserId,
+      );
+    }
+  }
+
+  private async handleReverificationGraceOrFailure(
+    currentVerification: any,
+    sellerId: string,
+    gstin: string,
+    panNumber: string,
+    trigger: GstTriggerType,
+    opId: string,
+    errorMessage: string,
+    actorUserId?: string,
+  ) {
+    const graceDays = Number(process.env.GST_SUSPENSION_GRACE_DAYS ?? 14);
+    const now = new Date();
+    const isGracePeriodExceeded = currentVerification?.expiresAt
+      ? now.getTime() - new Date(currentVerification.expiresAt).getTime() > graceDays * 86400 * 1000
+      : false;
+
+    const newStatus = isGracePeriodExceeded
+      ? GstVerificationStatus.FLAGGED_FOR_REVIEW
+      : currentVerification?.status ?? GstVerificationStatus.FLAGGED_FOR_REVIEW;
+
+    return await this.prisma.client.$transaction(async (tx) => {
+      let record = currentVerification;
+      if (record) {
+        record = await tx.sellerGstVerification.update({
+          where: { sellerId },
+          data: {
+            status: newStatus,
+            lastReverifiedAt: now,
+          },
+        });
+      }
+
+      await tx.sellerGstVerificationHistory.create({
+        data: {
+          verificationId: record?.id ?? null,
+          sellerId,
+          idempotencyKey: opId,
+          triggerType: trigger,
+          provider: "BULKPE",
+          providerReference: `fail_${Date.now()}`,
+          gstinQueried: gstin,
+          panQueried: panNumber,
+          statusReturned: "ERROR",
+          isSuccess: false,
+          rawResponseSnapshot: { error: errorMessage },
+          discrepancyNotes: `Re-verification attempt failed: ${errorMessage}. Grace period ${isGracePeriodExceeded ? "EXCEEDED" : "ACTIVE"}.`,
+          actorUserId: actorUserId ?? null,
+        },
+      });
+
+      return record ?? { sellerId, status: newStatus, warning: errorMessage };
+    });
+  }
+
+  async reverifyDueGstLifecycleBatch(batchSize = 25) {
+    const now = new Date();
+    const dueList = await this.prisma.client.sellerGstVerification.findMany({
+      where: {
+        status: GstVerificationStatus.VERIFIED,
+        expiresAt: {
+          lte: now,
+        },
+      },
+      take: Math.min(Math.max(batchSize, 1), 100),
+      select: {
+        id: true,
+        sellerId: true,
+        gstin: true,
+      },
+    });
+
+    const results = {
+      checked: dueList.length,
+      reverified: 0,
+      flagged: 0,
+      failed: 0,
+      cutoff: now.toISOString(),
+    };
+
+    for (const item of dueList) {
+      try {
+        const record = await this.reverifySellerGst(
+          item.sellerId,
+          GstTriggerType.SCHEDULED_LIFECYCLE_WORKER,
+        );
+        if (record && "status" in record && record.status === GstVerificationStatus.VERIFIED) {
+          results.reverified += 1;
+        } else {
+          results.flagged += 1;
+        }
+      } catch {
+        results.failed += 1;
+      }
+    }
+
+    return results;
   }
 }

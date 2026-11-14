@@ -244,6 +244,31 @@ export type SellerRecord = {
     fileUrl: string;
     status: string;
   }>;
+  gstVerification?: {
+    id: string;
+    gstin: string;
+    panNumber: string;
+    legalName: string;
+    tradeName?: string | null;
+    constitution?: string | null;
+    gstinStatus: string;
+    status: string;
+    verifiedAt: string;
+    expiresAt?: string | null;
+    lastReverifiedAt?: string | null;
+  } | null;
+  gstVerificationHistory?: Array<{
+    id: string;
+    triggerType: string;
+    providerReference?: string | null;
+    gstinQueried: string;
+    panQueried?: string | null;
+    statusReturned: string;
+    isSuccess: boolean;
+    createdAt: string;
+    discrepancyNotes?: string | null;
+    rawResponseSnapshot?: any;
+  }>;
   addresses?: SellerAddressRecord[];
   _count?: {
     products?: number;
@@ -19145,12 +19170,41 @@ function SellerVerificationColumn({ item }: { item: SellerRecord }) {
           item.profile?.panNumber ? `PAN: ${item.profile.panNumber}` : null,
         ].filter(Boolean).join(" / ") || "GST/PAN not set"}
       </div>
+      {item.gstVerification ? (
+        <div className="mt-0.5 flex items-center gap-1.5">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider",
+              item.gstVerification.status === "VERIFIED"
+                ? "bg-[#ECFDF3] text-[#027A48] border border-[#A6F4C5]"
+                : item.gstVerification.status === "FLAGGED_FOR_REVIEW"
+                  ? "bg-[#FFF8E6] text-[#B54708] border border-[#FEDF89]"
+                  : "bg-[#FEF3F2] text-[#B42318] border border-[#FECDCA]"
+            )}
+            title={`GST Status: ${item.gstVerification.gstinStatus} (${item.gstVerification.status})`}
+          >
+            <ShieldCheck className="h-2.5 w-2.5" />
+            {item.gstVerification.status === "VERIFIED" ? "GST Verified" : humanize(item.gstVerification.status)}
+          </span>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-1 mt-1">
         {docTypes.map((docType) => {
           const doc = docs.find((d) => d.documentType === docType.key);
           const Icon = docType.icon;
           
           if (!doc) {
+            if (docType.key === "GST_CERTIFICATE" && item.gstVerification?.status === "VERIFIED") {
+              return (
+                <span
+                  key={docType.key}
+                  title="GST Certificate: Auto-Verified via GSTN (Upload Waived)"
+                  className="grid h-6 w-6 place-items-center rounded border border-[#32B877] bg-[#ECFDF3] text-[#15803D] shadow-sm"
+                >
+                  <Building2 className="h-3.5 w-3.5" />
+                </span>
+              );
+            }
             return (
               <span
                 key={docType.key}
@@ -19191,12 +19245,13 @@ function sellerApprovalBlockingLabels(item: SellerRecord) {
   const registrationStatus =
     item.profile?.taxRegistrationStatus ??
     (item.profile?.gstNumber ? "GST_REGISTERED" : "NOT_REGISTERED");
+  const isGstWaived = item.gstVerification?.status === "VERIFIED";
   const requiredTypes = [
     "ID_PROOF",
     "SIGNATURE_PROOF",
     "ADDRESS_PROOF",
     "BANK_PROOF",
-    ...(registrationStatus === "NOT_REGISTERED" ? [] : ["GST_CERTIFICATE"]),
+    ...(registrationStatus === "NOT_REGISTERED" || isGstWaived ? [] : ["GST_CERTIFICATE"]),
   ];
   const documents = new Map(
     (item.documents ?? []).map((document) => [document.documentType, document]),

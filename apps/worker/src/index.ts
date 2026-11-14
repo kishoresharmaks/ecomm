@@ -37,6 +37,7 @@ import { startServiceQuoteExpiryPolling } from "./service-quote-expiry-worker";
 import { startShiprocketBookingPolling } from "./shiprocket-booking-worker";
 import { startDeliveryBatchRoutingPolling } from "./delivery-routing-batch-worker";
 import { startReportExportPolling } from "./report-export-worker";
+import { startSellerGstLifecyclePolling } from "./seller-gst-lifecycle-worker";
 import { registerGracefulShutdown, safeJobError } from "./runtime/job-runtime";
 
 const logger = pino({
@@ -79,6 +80,7 @@ startServiceQuoteExpiryPolling(logger);
 startShiprocketBookingPolling(logger);
 startDeliveryBatchRoutingPolling(logger);
 startReportExportPolling(logger);
+startSellerGstLifecyclePolling(logger);
 
 const redisUrl = process.env.REDIS_URL;
 const emailDelivery = new WorkerEmailDelivery(logger);

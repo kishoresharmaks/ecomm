@@ -90,6 +90,19 @@ export type SellerProfile = Omit<SellerSummary, "profile"> & {
     isActive: boolean;
   }>;
   documents?: SellerVerificationDocument[];
+  gstVerification?: {
+    id: string;
+    gstin: string;
+    legalName: string;
+    tradeName?: string | null;
+    panNumber: string;
+    businessType?: SellerBusinessType | null;
+    taxRegistrationStatus: SellerTaxRegistrationStatus;
+    gstinStatus: string;
+    status: GstVerificationStatus;
+    verifiedAt: string;
+    expiresAt?: string | null;
+  } | null;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -107,6 +120,59 @@ export type SellerTaxRegistrationStatus =
   | "GST_REGISTERED"
   | "NOT_REGISTERED"
   | "COMPOSITION";
+
+export type GstVerificationStatus =
+  | "VERIFIED"
+  | "FLAGGED_FOR_REVIEW"
+  | "SUSPENDED"
+  | "CANCELLED"
+  | "EXPIRED";
+
+export type VerifiedGstAddress = {
+  line1: string;
+  line2?: string;
+  area?: string;
+  city: string;
+  state: string;
+  pincode: string;
+};
+
+export type VerifiedGstDetails = {
+  verified: boolean;
+  fallbackToManual: boolean;
+  reason?: string;
+  message?: string;
+  gstin?: string;
+  pan?: string;
+  legalName?: string;
+  tradeName?: string;
+  businessType?: SellerBusinessType | null;
+  taxRegistrationStatus?: SellerTaxRegistrationStatus;
+  gstinStatus?: string;
+  reconciled?: boolean;
+  discrepancyNote?: string;
+  address?: VerifiedGstAddress;
+  verificationReference?: string;
+  idempotencyKey?: string;
+};
+
+export type PanGstinItem = {
+  gstin: string;
+  maskedGstin: string;
+  state: string;
+  stateCode: string;
+  activeStatus: string;
+};
+
+export type PanDiscoveryDetails = {
+  verified: boolean;
+  fallbackToManual: boolean;
+  reason?: string;
+  message?: string;
+  pan?: string;
+  gstinList?: PanGstinItem[];
+  idempotencyKey?: string;
+};
 
 export type ProductTaxClassification =
   | "TAXABLE"
@@ -269,6 +335,8 @@ export type SellerProfilePayload = {
   taxRegistrationStatus?: SellerTaxRegistrationStatus | undefined;
   gstNumber?: string | undefined;
   panNumber?: string | undefined;
+  gstVerificationReference?: string | undefined;
+  gstVerificationIdempotencyKey?: string | undefined;
   contactName?: string | undefined;
   contactPhone?: string | undefined;
   contactEmail?: string | undefined;
@@ -327,6 +395,8 @@ export type SellerOnboardingPayload = {
   taxRegistrationStatus?: SellerTaxRegistrationStatus;
   gstNumber?: string;
   panNumber?: string;
+  gstVerificationIdempotencyKey?: string;
+  gstVerificationReference?: string;
   contactName: string;
   contactPhone: string;
   businessDescription?: string;
@@ -891,6 +961,34 @@ export function syncSellerCourierPickup(auth: IndihubAuthHeaders, providerCode: 
 export function onboardSeller(auth: IndihubAuthHeaders, payload: SellerOnboardingPayload) {
   return indihubFetch<SellerProfile>(
     "/api/sellers/register",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    auth,
+  );
+}
+
+export function verifySellerGstin(
+  auth: IndihubAuthHeaders,
+  payload: { gstin: string; idempotencyKey?: string },
+) {
+  return indihubFetch<VerifiedGstDetails>(
+    "/api/sellers/onboarding/verify-gst",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    auth,
+  );
+}
+
+export function discoverGstFromPan(
+  auth: IndihubAuthHeaders,
+  payload: { pan: string; idempotencyKey?: string },
+) {
+  return indihubFetch<PanDiscoveryDetails>(
+    "/api/sellers/onboarding/gst-from-pan",
     {
       method: "POST",
       body: JSON.stringify(payload),

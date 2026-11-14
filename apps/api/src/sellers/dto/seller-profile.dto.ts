@@ -310,6 +310,16 @@ export class UpdateSellerProfileDto {
   })
   panNumber?: string;
 
+  @ApiPropertyOptional({ example: "op_gst_7b29e0a2" })
+  @IsOptional()
+  @IsString()
+  gstVerificationIdempotencyKey?: string;
+
+  @ApiPropertyOptional({ example: "bp_ref_98234710" })
+  @IsOptional()
+  @IsString()
+  gstVerificationReference?: string;
+
   @ApiPropertyOptional({ example: "Vignesh" })
   @IsOptional()
   @IsString()

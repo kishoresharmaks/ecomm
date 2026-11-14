@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { PoolConfig } from "pg";
 import { PrismaClient } from "./generated/prisma/client";
-export { CodCollectionStatus, AdminMfaType } from "./generated/prisma/enums";
-export type { CodCollectionStatus as CodCollectionStatusValue, AdminMfaType as AdminMfaTypeValue } from "./generated/prisma/enums";
+export { CodCollectionStatus, AdminMfaType, GstVerificationStatus, GstTriggerType } from "./generated/prisma/enums";
+export type { CodCollectionStatus as CodCollectionStatusValue, AdminMfaType as AdminMfaTypeValue, GstVerificationStatus as GstVerificationStatusValue, GstTriggerType as GstTriggerTypeValue } from "./generated/prisma/enums";
 
 declare global {
   var indihubPrisma: PrismaClient | undefined;

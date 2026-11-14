@@ -1,7 +1,20 @@
 "use client";
 
+import { useState } from "react";
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle, Description } from "@headlessui/react";
-import { X, CheckCircle2, XCircle, FileText, Download, ShieldCheck, MapPin } from "lucide-react";
+import {
+  X,
+  CheckCircle2,
+  XCircle,
+  FileText,
+  Download,
+  ShieldCheck,
+  MapPin,
+  RefreshCw,
+  AlertTriangle,
+  Clock,
+  History,
+} from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, StatusBadge, cn } from "@indihub/ui";
 import { useAdminAuth } from "./admin-auth-context";
@@ -48,6 +61,33 @@ export function AdminSellerProfileModal({
 }) {
   const auth = useAdminAuth();
   const queryClient = useQueryClient();
+  const [reverifyNotice, setReverifyNotice] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+
+  const reverifyGst = useMutation({
+    mutationFn: () =>
+      adminRequest<NonNullable<SellerRecord["gstVerification"]>>(
+        `/api/admin/sellers/${seller?.id}/reverify-gst`,
+        auth.authHeaders,
+        {
+          method: "POST",
+        }
+      ),
+    onSuccess: (updatedVerification) => {
+      queryClient.invalidateQueries({ queryKey: ["admin-sellers"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-seller-approvals"] });
+      setReverifyNotice("GST status successfully re-verified from GSTN portal.");
+      if (seller && onSellerUpdated) {
+        onSellerUpdated({
+          ...seller,
+          gstVerification: updatedVerification,
+        });
+      }
+    },
+    onError: (err: any) => {
+      setReverifyNotice(`Re-verification failed: ${err.message || "Provider error"}`);
+    },
+  });
 
   const updateDocumentStatus = useMutation({
     mutationFn: ({ documentId, status }: { documentId: string; status: "APPROVED" | "REJECTED" }) =>
@@ -156,8 +196,155 @@ export function AdminSellerProfileModal({
                   </section>
                 </div>
 
-                {/* Right Column: Documents */}
-                <div className="lg:col-span-2">
+                {/* Right Column: Documents & Compliance */}
+                <div className="grid gap-6 lg:col-span-2">
+                  {/* GST Compliance Section */}
+                  <section className="rounded-lg border border-[#E5E7EB] bg-white p-5 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F0F2F5] pb-4">
+                      <div className="flex items-center gap-2">
+                        <div className="grid h-8 w-8 place-items-center rounded-md bg-[#EEF4FF] text-[#175CD3]">
+                          <ShieldCheck className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <h3 className="text-base font-black text-[#163B5C]">
+                            GST Compliance & Verification Engine
+                          </h3>
+                          <p className="text-xs font-semibold text-[#667085]">
+                            Automated Bulkpe API integration & statutory verification evidence.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {seller.profile?.gstNumber ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 gap-1.5 text-xs font-bold"
+                            disabled={reverifyGst.isPending}
+                            onClick={() => {
+                              setReverifyNotice(null);
+                              reverifyGst.mutate();
+                            }}
+                          >
+                            <RefreshCw className={cn("h-3.5 w-3.5", reverifyGst.isPending && "animate-spin")} />
+                            {reverifyGst.isPending ? "Re-verifying..." : "Re-verify GSTN"}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {reverifyNotice ? (
+                      <div className={cn(
+                        "mt-3 rounded-md px-3.5 py-2 text-xs font-semibold",
+                        reverifyNotice.includes("failed")
+                          ? "border border-[#F5B7B7] bg-[#FFF8F8] text-[#B42318]"
+                          : "border border-[#A6F4C5] bg-[#F0FDF6] text-[#027A48]"
+                      )}>
+                        {reverifyNotice}
+                      </div>
+                    ) : null}
+
+                    {seller.gstVerification ? (
+                      <div className="mt-4 grid gap-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D0D5DD] bg-[#F8FAFC] p-3.5">
+                          <div>
+                            <p className="text-[10px] font-black uppercase tracking-wider text-[#667085]">Status on GSTN</p>
+                            <div className="mt-1 flex items-center gap-2">
+                              <span className="font-mono text-sm font-black text-[#101828]">
+                                {seller.gstVerification.gstin}
+                              </span>
+                              <span
+                                className={cn(
+                                  "rounded px-2 py-0.5 text-[10px] font-black uppercase tracking-wider",
+                                  seller.gstVerification.status === "VERIFIED"
+                                    ? "bg-[#ECFDF3] text-[#027A48] border border-[#A6F4C5]"
+                                    : "bg-[#FFF8E6] text-[#B54708] border border-[#FEDF89]"
+                                )}
+                              >
+                                {seller.gstVerification.status}
+                              </span>
+                              <span className="text-xs font-bold text-[#667085]">
+                                ({seller.gstVerification.gstinStatus})
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="text-right">
+                            <p className="text-[10px] font-black uppercase tracking-wider text-[#667085]">Last Verified</p>
+                            <p className="mt-1 text-xs font-bold text-[#101828]">
+                              {new Date(seller.gstVerification.verifiedAt).toLocaleDateString("en-IN", {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              })}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                          <DetailBlock label="GSTN Legal Name" value={seller.gstVerification.legalName} />
+                          <DetailBlock label="Trade Name" value={seller.gstVerification.tradeName || "—"} />
+                          <DetailBlock label="Constitution" value={seller.gstVerification.constitution || "—"} />
+                        </div>
+
+                        {seller.gstVerification.status === "VERIFIED" ? (
+                          <div className="flex items-center gap-2 rounded-md border border-[#A6F4C5] bg-[#F0FDF6] px-3.5 py-2.5 text-xs font-semibold text-[#027A48]">
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#12B76A]" />
+                            <span>
+                              <strong>GST Certificate Waived:</strong> Verified via GSTN network with tamper-evident audit snapshot. Physical upload not required.
+                            </span>
+                          </div>
+                        ) : null}
+
+                        {seller.gstVerificationHistory?.length ? (
+                          <div className="border-t border-[#F0F2F5] pt-3">
+                            <button
+                              type="button"
+                              onClick={() => setShowHistory((prev) => !prev)}
+                              className="flex items-center gap-1.5 text-xs font-bold text-[#175CD3] hover:underline"
+                            >
+                              <History className="h-3.5 w-3.5" />
+                              {showHistory ? "Hide verification history" : `View verification history (${seller.gstVerificationHistory.length} events)`}
+                            </button>
+
+                            {showHistory ? (
+                              <div className="mt-2.5 max-h-40 overflow-y-auto rounded border border-[#E5E7EB] bg-[#F8FAFC] p-2 text-xs">
+                                {seller.gstVerificationHistory.map((h) => (
+                                  <div key={h.id} className="flex items-center justify-between border-b border-[#E5E7EB] py-1.5 last:border-0">
+                                    <div>
+                                      <span className="font-bold text-[#101828]">{humanize(h.triggerType)}</span>
+                                      <span className="ml-2 font-mono text-[10px] text-[#667085]">{h.gstinQueried}</span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <span className={cn(
+                                        "rounded px-1.5 py-0.5 text-[9px] font-bold uppercase",
+                                        h.isSuccess ? "bg-[#ECFDF3] text-[#027A48]" : "bg-[#FEF3F2] text-[#B42318]"
+                                      )}>
+                                        {h.statusReturned}
+                                      </span>
+                                      <span className="text-[10px] text-[#667085]">
+                                        {new Date(h.createdAt).toLocaleDateString()}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="mt-3 rounded-md border border-dashed border-[#D8E2EA] bg-[#F8FAFC] p-4 text-center">
+                        <p className="text-xs font-semibold text-[#667085]">
+                          {seller.profile?.taxRegistrationStatus === "NOT_REGISTERED"
+                            ? "Seller is registered as GST-Exempt / Unregistered artisan."
+                            : "No GST verification record found on file. Seller may need to verify GSTIN."}
+                        </p>
+                      </div>
+                    )}
+                  </section>
+
                   <section className="rounded-lg border border-[#E5E7EB] bg-white p-5 shadow-sm">
                     <h3 className="flex items-center gap-2 text-lg font-black text-[#163B5C]">
                       <FileText className="h-5 w-5" /> Document Verification
