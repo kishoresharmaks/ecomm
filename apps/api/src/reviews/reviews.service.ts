@@ -133,6 +133,38 @@ export class ReviewsService {
     return this.getApprovedReviewSummary({ productId });
   }
 
+  async listPublicSellerReviews(sellerId: string, query: PublicProductReviewQueryDto) {
+    const { page, skip, take } = paginationFromQuery(query, { defaultLimit: 10, maxLimit: 50 });
+    const where: Prisma.ProductReviewWhereInput = {
+      sellerId,
+      status: ProductReviewStatus.APPROVED,
+    };
+
+    const [items, total, summary] = await Promise.all([
+      this.prisma.client.productReview.findMany({
+        where,
+        include: reviewInclude,
+        orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+        skip,
+        take,
+      }),
+      this.prisma.client.productReview.count({ where }),
+      this.getApprovedReviewSummary({ sellerId }),
+    ]);
+
+    return {
+      items: items.map((review) => this.toPublicReview(review)),
+      summary,
+      total,
+      page,
+      limit: take,
+    };
+  }
+
+  async getPublicSellerReviewSummary(sellerId: string) {
+    return this.getApprovedReviewSummary({ sellerId });
+  }
+
   async getCustomerOrderReviewOptions(actor: RequestUser, orderNumber: string) {
     const customer = await this.getCustomerOrThrow(actor);
     const order = await this.prisma.client.order.findFirst({

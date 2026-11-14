@@ -44,8 +44,10 @@ export type ReturnPolicySettings = {
   replacementWindowDays: number;
 };
 export type StorefrontPdpTheme = "V1" | "V2";
+export type StorefrontStoreTheme = "V1" | "V2";
 export type StorefrontThemeSettings = {
   pdpTheme: StorefrontPdpTheme;
+  storeTheme: StorefrontStoreTheme;
 };
 export type ProductTemplateFieldType =
   | "TEXT"
@@ -257,12 +259,15 @@ export type StoreProfile = {
   id: string;
   storeName: string;
   slug: string;
+  ownerName?: string | null;
   sellerType?: string;
   createdAt?: string;
   profile?: {
     logoUrl?: string | null;
     bannerUrl?: string | null;
     description?: string | null;
+    contactName?: string | null;
+    businessLegalName?: string | null;
     createdAt?: string;
   } | null;
   addresses: PublicStoreAddress[];
@@ -1303,6 +1308,33 @@ export function listProductReviews(
 export function getProductReviewSummary(productId: string) {
   return indihubFetch<ProductReviewSummary>(
     `/api/reviews/products/${encodeURIComponent(productId)}/summary`,
+  );
+}
+
+export function listSellerReviews(
+  sellerId: string,
+  query: {
+    page?: number;
+    limit?: number;
+  } = {},
+) {
+  const params = new URLSearchParams();
+  if (query.page) {
+    params.set("page", String(query.page));
+  }
+  if (query.limit) {
+    params.set("limit", String(query.limit));
+  }
+
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  return indihubFetch<PaginatedProductReviews>(
+    `/api/reviews/sellers/${encodeURIComponent(sellerId)}${suffix}`,
+  );
+}
+
+export function getSellerReviewSummary(sellerId: string) {
+  return indihubFetch<ProductReviewSummary>(
+    `/api/reviews/sellers/${encodeURIComponent(sellerId)}/summary`,
   );
 }
 

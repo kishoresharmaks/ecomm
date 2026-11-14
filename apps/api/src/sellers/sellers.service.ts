@@ -57,6 +57,7 @@ const publicSellerProfileSelect = {
   logoUrl: true,
   bannerUrl: true,
   description: true,
+  contactName: true,
   createdAt: true,
 };
 
@@ -78,6 +79,11 @@ const publicSellerSelect = {
   slug: true,
   sellerType: true,
   createdAt: true,
+  user: {
+    select: {
+      fullName: true,
+    },
+  },
   profile: {
     select: publicSellerProfileSelect,
   },
@@ -609,10 +615,13 @@ export class SellersService {
     locationMatchLevel: PublicSellerLocationMatchLevel = "NONE",
     reviewSummary: PublicReviewSummary = this.emptyReviewSummary(),
   ) {
+    const ownerName = seller.profile?.contactName?.trim() || seller.user?.fullName?.trim() || null;
+
     return {
       id: seller.id,
       storeName: seller.storeName,
       slug: seller.slug,
+      ownerName,
       sellerType: seller.sellerType,
       createdAt: seller.createdAt,
       profile: seller.profile
@@ -620,6 +629,7 @@ export class SellersService {
             logoUrl: seller.profile.logoUrl,
             bannerUrl: seller.profile.bannerUrl,
             description: seller.profile.description,
+            contactName: seller.profile.contactName,
             createdAt: seller.profile.createdAt,
           }
         : null,

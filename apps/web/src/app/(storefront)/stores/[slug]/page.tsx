@@ -1,9 +1,16 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { JsonLd } from "@/components/seo/json-ld";
 import { StoreProfileClient } from "@/components/storefront/store-profile-client";
+import { StoreProfileClientV2 } from "@/components/storefront/store-v2/store-profile-client-v2";
 import { buildBreadcrumbJsonLd, buildStoreJsonLd, metadataFromSeo, storeSeoData } from "@/lib/seo";
+import { getThemeSettings } from "@/lib/storefront-api";
+import { indihubFetch } from "@/lib/api";
 
-type StoreProfilePageProps = { params: Promise<{ slug: string }> };
+type StoreProfilePageProps = {
+  params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ theme?: string }>;
+};
 
 export async function generateMetadata({ params }: StoreProfilePageProps): Promise<Metadata> {
   const { slug } = await params;
@@ -12,7 +19,7 @@ export async function generateMetadata({ params }: StoreProfilePageProps): Promi
     return {
       title: "Store Not Found | 1HandIndia",
       description: "The requested store profile is not available on 1HandIndia.",
-      robots: { index: false, follow: false }
+      robots: { index: false, follow: false },
     };
   }
 
@@ -33,13 +40,62 @@ export async function generateMetadata({ params }: StoreProfilePageProps): Promi
     title: `${store.storeName} | 1HandIndia Store`,
     description: fallbackDescription,
     path: `/stores/${slug}`,
-    imageUrl: store.profile?.bannerUrl ?? store.profile?.logoUrl
+    imageUrl: store.profile?.bannerUrl ?? store.profile?.logoUrl,
   });
 }
 
-export default async function StoreProfilePage({ params }: StoreProfilePageProps) {
+async function resolveStoreTheme(previewTheme?: string): Promise<"V1" | "V2"> {
+  let globalTheme: "V1" | "V2" = "V1";
+  try {
+    const settings = await getThemeSettings();
+    if (settings?.storeTheme === "V2") {
+      globalTheme = "V2";
+    }
+  } catch {
+    globalTheme = "V1";
+  }
+
+  if (!previewTheme) {
+    return globalTheme;
+  }
+
+  const normalized = previewTheme.trim().toLowerCase();
+  if (normalized !== "v1" && normalized !== "v2") {
+    return globalTheme;
+  }
+
+  // Security check: restrict preview override strictly to authenticated administrators
+  try {
+    const cookieStore = await cookies();
+    const adminSessionToken = cookieStore.get("indihub_admin_session")?.value;
+    if (!adminSessionToken) {
+      return globalTheme; // Unauthorized public customer: preview param strictly ignored
+    }
+
+    const adminMe = await indihubFetch<{ id: string }>(
+      "/api/admin/auth/me",
+      undefined,
+      { bearerToken: adminSessionToken },
+    );
+
+    if (adminMe?.id) {
+      return normalized === "v2" ? "V2" : "V1";
+    }
+  } catch {
+    // Auth validation failed -> fallback to global storefront theme
+  }
+
+  return globalTheme;
+}
+
+export default async function StoreProfilePage({ params, searchParams }: StoreProfilePageProps) {
   const { slug } = await params;
-  const { store } = await storeSeoData(slug);
+  const { theme: previewTheme } = (await searchParams) ?? {};
+
+  const [{ store }, activeTheme] = await Promise.all([
+    storeSeoData(slug),
+    resolveStoreTheme(previewTheme),
+  ]);
 
   return (
     <>
@@ -50,12 +106,17 @@ export default async function StoreProfilePage({ params }: StoreProfilePageProps
             buildBreadcrumbJsonLd([
               { name: "Home", path: "/" },
               { name: "Stores", path: "/stores" },
-              { name: store.storeName, path: `/stores/${store.slug}` }
-            ])
+              { name: store.storeName, path: `/stores/${store.slug}` },
+            ]),
           ]}
         />
       ) : null}
-      <StoreProfileClient slug={slug} initialStore={store} />
+
+      {activeTheme === "V2" ? (
+        <StoreProfileClientV2 slug={slug} initialStore={store} />
+      ) : (
+        <StoreProfileClient slug={slug} initialStore={store} />
+      )}
     </>
   );
 }

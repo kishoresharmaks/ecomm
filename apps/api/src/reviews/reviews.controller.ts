@@ -22,4 +22,18 @@ export class ReviewsController {
   getProductReviewSummary(@Param("productId") productId: string) {
     return this.reviewsService.getPublicProductReviewSummary(productId);
   }
+
+  @Public()
+  @Get("sellers/:sellerId")
+  @ApiOperation({ summary: "List approved public reviews for a seller." })
+  listSellerReviews(@Param("sellerId") sellerId: string, @Query() query: PublicProductReviewQueryDto) {
+    return this.reviewsService.listPublicSellerReviews(sellerId, query);
+  }
+
+  @Public()
+  @Get("sellers/:sellerId/summary")
+  @ApiOperation({ summary: "Read approved public review summary for a seller." })
+  getSellerReviewSummary(@Param("sellerId") sellerId: string) {
+    return this.reviewsService.getPublicSellerReviewSummary(sellerId);
+  }
 }
