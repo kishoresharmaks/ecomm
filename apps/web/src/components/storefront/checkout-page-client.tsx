@@ -15,7 +15,13 @@ import { listCustomerAddresses } from "@/lib/account-api";
 import { IndihubApiError } from "@/lib/api";
 import { customerDeliveryOptions, customerDeliveryModeLabel } from "@/lib/delivery-labels";
 import { normalizeGstin, validateGstInvoiceDetails } from "@/lib/gst-invoice";
-import { capturePostHogEvent, capturePostHogException, isPostHogConfigured, posthog } from "@/lib/posthog-client";
+import {
+  CheckoutValidationError,
+  capturePostHogEvent,
+  capturePostHogException,
+  isPostHogConfigured,
+  posthog,
+} from "@/lib/posthog-client";
 import {
   cartTotals,
   createRazorpayProviderOrder,
@@ -452,7 +458,7 @@ export function CheckoutPageClient() {
         throw new Error(checkoutBlockedMessage);
       }
       if (!selectedPaymentOption?.enabled) {
-        throw new Error(
+        throw new CheckoutValidationError(
           selectedPaymentOption
             ? `${selectedPaymentOption.label} is not available right now.`
             : "Select an available payment method.",
@@ -463,7 +469,7 @@ export function CheckoutPageClient() {
         selectedPaymentOption.bankTransferDetails?.referenceRequired &&
         !paymentReference.trim()
       ) {
-        throw new Error("Enter the bank transfer UTR/reference before placing this order.");
+        throw new CheckoutValidationError("Enter the bank transfer UTR/reference before placing this order.");
       }
 
       if (isPostHogConfigured()) {
@@ -478,10 +484,10 @@ export function CheckoutPageClient() {
         ? validateGstInvoiceDetails(buyerGstin, buyerLegalName)
         : null;
       if (businessInvoiceRequested && market.countryCode !== "IN") {
-        throw new Error("GST invoices are available only for India billing details.");
+        throw new CheckoutValidationError("GST invoices are available only for India billing details.");
       }
       if (gstInvoice?.error) {
-        throw new Error(gstInvoice.error);
+        throw new CheckoutValidationError(gstInvoice.error);
       }
 
       const payload: PlaceOrderPayload = {
@@ -512,16 +518,16 @@ export function CheckoutPageClient() {
       if (deliveryPreference !== "STORE_PICKUP") {
         if (useSavedAddress && selectedSavedAddress) {
           if (manualTransportSelectedForCheckout && !hasAddressCoordinates(selectedSavedAddress)) {
-            throw new Error("Add a map pin to this address before using seller-arranged delivery.");
+            throw new CheckoutValidationError("Add a map pin to this address before using seller-arranged delivery.");
           }
           payload.addressId = selectedSavedAddress.id;
         } else {
           const validation = validateAddress(manualAddress ?? initialAddress);
           if (validation) {
-            throw new Error(validation);
+            throw new CheckoutValidationError(validation);
           }
           if (manualTransportSelectedForCheckout && !hasAddressCoordinates(manualAddress ?? initialAddress)) {
-            throw new Error("Pick the address location on the map before using seller-arranged delivery.");
+            throw new CheckoutValidationError("Pick the address location on the map before using seller-arranged delivery.");
           }
           payload.shippingAddress = cleanAddress(manualAddress ?? initialAddress);
         }
