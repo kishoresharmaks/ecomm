@@ -21,6 +21,7 @@ import {
   type ReturnPolicySettings,
 } from "@/lib/storefront-api";
 import { StorefrontQuantityStepper } from "../storefront-ui";
+import { SellerIdentityBadge } from "../seller-identity-badge";
 
 type ProductBuyBoxV2Props = {
   product: ProductSummary;
@@ -218,14 +219,9 @@ export function ProductBuyBoxV2({
           <span>Ships from:</span>
           <span className="font-bold text-[#1F2933]">1HandIndia Logistics</span>
         </div>
-        <div className="flex items-center justify-between">
-          <span>Sold by:</span>
-          <Link
-            href={`/stores/${product.seller.slug}` as Route}
-            className="font-bold text-[#163B5C] hover:text-[#ED3500] hover:underline"
-          >
-            {product.seller.storeName}
-          </Link>
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <span className="shrink-0">Sold by:</span>
+          <SellerIdentityBadge seller={product.seller} />
         </div>
       </div>
 

@@ -42,6 +42,7 @@ const publicSellerProfileSelect = {
   logoUrl: true,
   bannerUrl: true,
   description: true,
+  contactName: true,
 };
 
 const productTemplateInclude = {
@@ -98,6 +99,11 @@ const publicProductInclude = {
       sellerType: true,
       profile: {
         select: publicSellerProfileSelect,
+      },
+      user: {
+        select: {
+          fullName: true,
+        },
       },
     },
   },

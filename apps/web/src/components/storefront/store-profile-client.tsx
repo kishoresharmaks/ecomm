@@ -546,15 +546,7 @@ function StoreProductTile({
           </button>
         ) : null}
 
-        <Link
-          href={product.seller?.slug ? (`/stores/${product.seller.slug}` as Route) : ("#" as Route)}
-          className="flex max-w-[calc(100%-3rem)] items-center gap-1.5 text-[10px] font-black uppercase tracking-wide text-[#667085] hover:text-[#163B5C] sm:max-w-[calc(100%-3.5rem)] sm:gap-2 sm:text-xs"
-        >
-          <Store className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="truncate">{product.seller?.storeName ?? "Store"}</span>
-        </Link>
-
-        <Link href={href} className="mt-3 block max-w-[calc(100%-3rem)] sm:mt-4 sm:max-w-[calc(100%-3.5rem)]">
+        <Link href={href} className="block max-w-[calc(100%-3rem)] sm:max-w-[calc(100%-3.5rem)]">
           <h2 className="line-clamp-2 min-h-10 text-sm font-black leading-5 text-[#1F2933] group-hover:text-[#163B5C] sm:min-h-14 sm:text-xl sm:leading-7">
             {product.name}
           </h2>

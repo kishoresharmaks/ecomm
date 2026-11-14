@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { BadgeCheck, Star, ShieldCheck } from "lucide-react";
+import { Star, ShieldCheck } from "lucide-react";
 import { cn } from "@indihub/ui";
 import { useMarket } from "@/components/market/market-context";
 import {
@@ -50,19 +50,11 @@ export function ProductInfoCenterV2({
 
   return (
     <div className="space-y-5">
-      {/* Brand & Storefront Header Link */}
-      <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-        <Link
-          href={`/stores/${product.seller.slug}` as Route}
-          className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-[#163B5C] hover:text-[#ED3500] hover:underline"
-        >
-          Visit {product.seller.storeName} Store
-          <BadgeCheck className="h-4 w-4 fill-[#ED3500] text-white" aria-hidden="true" />
-        </Link>
-        <span className="text-[#98A2B3]">•</span>
+      {/* Category Link */}
+      <div>
         <Link
           href={`/categories/${product.category.slug}` as Route}
-          className="text-xs font-semibold text-[#667085] hover:text-[#ED3500]"
+          className="text-xs font-semibold text-[#667085] hover:text-[#ED3500] transition-colors"
         >
           {product.category.name}
         </Link>
@@ -204,10 +196,6 @@ export function ProductInfoCenterV2({
       {/* Key Features Summary Table */}
       <div className="border-b border-[#E5E7EB] pb-5">
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-          <div>
-            <dt className="font-bold text-[#667085]">Seller / Brand</dt>
-            <dd className="font-black text-[#1F2933]">{product.seller.storeName}</dd>
-          </div>
           <div>
             <dt className="font-bold text-[#667085]">Category</dt>
             <dd className="font-black text-[#1F2933]">{product.category.name}</dd>

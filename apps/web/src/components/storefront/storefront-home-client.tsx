@@ -809,7 +809,6 @@ function PersonalizedProductCard({ product }: { product: HomePersonalizedProduct
       </span>
       <span className="flex min-w-0 flex-1 flex-col px-3 pb-4 pt-3">
         <span className="line-clamp-2 min-h-10 text-sm font-black leading-5 text-[#111827]">{product.name}</span>
-        <span className="mt-1 truncate text-xs font-semibold text-[#98A2B3]">{product.sellerName}</span>
         <span className="mt-2 flex min-w-0 items-baseline gap-2 overflow-hidden">
           <HomePrice amountPaise={product.pricePaise} className="block min-w-0 truncate font-black text-[#111827]" />
           {product.mrpPaise && product.mrpPaise > (product.pricePaise ?? 0) ? (

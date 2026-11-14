@@ -577,7 +577,6 @@ function ProductCard({ product }: { product: ProductSummary }) {
         >
           {product.name}
         </Link>
-        <p className="mt-1 truncate text-xs font-semibold text-[#98A2B3]">{product.seller.storeName}</p>
         <div className="mt-2 flex min-w-0 items-baseline gap-2 overflow-hidden">
           <HomePrice amountPaise={variant ? basePrice : null} className="block min-w-0 truncate font-black text-[#111827]" />
           {mrp ? <HomePrice amountPaise={mrp} className="block max-w-16 shrink-0 truncate text-xs font-semibold text-[#98A2B3] line-through" /> : null}

@@ -182,13 +182,7 @@ export function ProductQuickViewModal({ product, open, onClose }: ProductQuickVi
               </div>
 
               <div className="flex flex-col p-5 sm:p-8">
-                <Link
-                  href={`/stores/${product.seller.slug}` as Route}
-                  className="text-sm font-black text-[#667085] transition hover:text-[#163B5C]"
-                >
-                  {product.seller.storeName}
-                </Link>
-                <DialogTitle className="mt-2 pr-9 text-2xl font-black leading-tight text-[#0B1824] sm:text-4xl">
+                <DialogTitle className="pr-9 text-2xl font-black leading-tight text-[#0B1824] sm:text-4xl">
                   {product.name}
                 </DialogTitle>
 

@@ -61,6 +61,7 @@ import {
   StorefrontQuantityStepper,
   StorefrontSkeleton,
 } from "./storefront-ui";
+import { resolveOwnerDisplayName } from "./seller-identity-badge";
 import { useStorefrontWishlist } from "./use-storefront-wishlist";
 
 const directCheckoutStorageKey = "indihub.directCheckout.v1";
@@ -576,7 +577,7 @@ export function ProductDetailClient({
               ) : null}
 
               <div className="mt-6 grid grid-cols-2 gap-0 border-t border-[#E5E7EB] pt-5">
-                <ProductTrustItem icon={<Store className="h-5 w-5" />} label="Sold by" value={product.seller.storeName} />
+                <ProductTrustItem icon={<Store className="h-5 w-5" />} label="Sold by" value={resolveOwnerDisplayName(product.seller)} />
                 <ProductTrustItem icon={<ShieldCheck className="h-5 w-5" />} label="Verified seller" value="Checked by 1HandIndia" />
                </div>
             </div>

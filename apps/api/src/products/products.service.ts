@@ -100,6 +100,7 @@ const publicSellerProfileSelect = {
   logoUrl: true,
   bannerUrl: true,
   description: true,
+  contactName: true,
 };
 
 const publicProductVariantSelect = {
@@ -138,6 +139,11 @@ const publicProductInclude = {
       sellerType: true,
       profile: {
         select: publicSellerProfileSelect,
+      },
+      user: {
+        select: {
+          fullName: true,
+        },
       },
     },
   },

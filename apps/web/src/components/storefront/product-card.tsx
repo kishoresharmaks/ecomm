@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { useState, type MouseEvent } from "react";
-import { Eye, FilePlus2, Heart, PackageCheck, ShoppingCart, Star, Store } from "lucide-react";
+import { Eye, FilePlus2, Heart, PackageCheck, ShoppingCart, Star } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, cn } from "@indihub/ui";
 import { useMarket } from "@/components/market/market-context";
@@ -128,14 +128,7 @@ export function ProductCard({
       </div>
 
       <div className="flex flex-1 flex-col p-3 sm:p-5">
-        <Link
-          href={`/stores/${product.seller.slug}` as Route}
-          className="flex min-w-0 items-center gap-1.5 text-[10px] font-bold text-[#667085] hover:text-[#163B5C] sm:gap-2 sm:text-[11px]"
-        >
-          <Store size={13} className="shrink-0" />
-          <span className="truncate">{product.seller.storeName}</span>
-        </Link>
-        <Link href={href} className="mt-1.5 block sm:mt-2">
+        <Link href={href} className="block">
           <h3 className="line-clamp-2 min-h-10 text-sm font-black leading-5 text-[#1F2933] group-hover:text-[#163B5C] sm:min-h-12 sm:text-base sm:leading-6">
             {product.name}
           </h3>
