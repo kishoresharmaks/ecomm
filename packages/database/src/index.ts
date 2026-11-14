@@ -4,8 +4,29 @@ import { fileURLToPath } from "node:url";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { PoolConfig } from "pg";
 import { PrismaClient } from "./generated/prisma/client";
-export { CodCollectionStatus, AdminMfaType, GstVerificationStatus, GstTriggerType } from "./generated/prisma/enums";
-export type { CodCollectionStatus as CodCollectionStatusValue, AdminMfaType as AdminMfaTypeValue, GstVerificationStatus as GstVerificationStatusValue, GstTriggerType as GstTriggerTypeValue } from "./generated/prisma/enums";
+export { CodCollectionStatus, AdminMfaType } from "./generated/prisma/enums";
+export type { CodCollectionStatus as CodCollectionStatusValue, AdminMfaType as AdminMfaTypeValue } from "./generated/prisma/enums";
+
+export const GstVerificationStatus = {
+  VERIFIED: "VERIFIED",
+  FLAGGED_FOR_REVIEW: "FLAGGED_FOR_REVIEW",
+  SUSPENDED: "SUSPENDED",
+  CANCELLED: "CANCELLED",
+  EXPIRED: "EXPIRED",
+} as const;
+export type GstVerificationStatus = (typeof GstVerificationStatus)[keyof typeof GstVerificationStatus];
+export type GstVerificationStatusValue = GstVerificationStatus;
+
+export const GstTriggerType = {
+  ONBOARDING_INITIAL: "ONBOARDING_INITIAL",
+  SELLER_MANUAL_RETRY: "SELLER_MANUAL_RETRY",
+  STORE_PROFILE_UPDATE: "STORE_PROFILE_UPDATE",
+  SCHEDULED_LIFECYCLE_WORKER: "SCHEDULED_LIFECYCLE_WORKER",
+  PRE_PAYOUT_VERIFICATION: "PRE_PAYOUT_VERIFICATION",
+  ADMIN_MANUAL_TRIGGER: "ADMIN_MANUAL_TRIGGER",
+} as const;
+export type GstTriggerType = (typeof GstTriggerType)[keyof typeof GstTriggerType];
+export type GstTriggerTypeValue = GstTriggerType;
 
 declare global {
   var indihubPrisma: PrismaClient | undefined;
