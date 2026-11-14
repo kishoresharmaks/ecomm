@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   expireRazorpayReservations,
+  isConnectionRefusedError,
   normalizeInternalApiBaseUrl,
 } from "./razorpay-reservation-expiry-worker";
 
@@ -58,5 +59,17 @@ describe("Razorpay reservation expiry worker", () => {
     expect(normalizeInternalApiBaseUrl("https://api.1handindia.com/api/")).toBe(
       "https://api.1handindia.com/api",
     );
+  });
+
+  it("detects connection refused errors accurately", () => {
+    expect(isConnectionRefusedError(new Error("connect ECONNREFUSED 127.0.0.1:4000"))).toBe(true);
+    expect(
+      isConnectionRefusedError({
+        message: "fetch failed",
+        cause: { code: "ECONNREFUSED" },
+      }),
+    ).toBe(true);
+    expect(isConnectionRefusedError(new Error("Unauthorized"))).toBe(false);
+    expect(isConnectionRefusedError(null)).toBe(false);
   });
 });

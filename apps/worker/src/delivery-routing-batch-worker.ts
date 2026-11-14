@@ -6,6 +6,7 @@ import {
   OrderStatus,
   prisma,
 } from "@indihub/database";
+import { isConnectionRefusedError } from "./razorpay-reservation-expiry-worker";
 
 type Logger = pino.Logger;
 
@@ -40,12 +41,18 @@ export function startDeliveryBatchRoutingPolling(logger: Logger) {
     }
   };
 
-  void poll();
-  setInterval(() => {
+  const initialDelayMs = Math.min(pollIntervalMs, 5_000);
+  const initialTimer = setTimeout(() => {
+    void poll();
+  }, initialDelayMs);
+  initialTimer.unref?.();
+
+  const intervalTimer = setInterval(() => {
     void poll();
   }, pollIntervalMs);
+  intervalTimer.unref?.();
 
-  logger.info({ pollIntervalMs }, "Delivery batch routing worker started");
+  logger.info({ pollIntervalMs, initialDelayMs }, "Delivery batch routing worker started");
 }
 
 export async function processDeliveryBatches(logger?: Logger) {
@@ -127,7 +134,14 @@ export async function processDeliveryBatches(logger?: Logger) {
         processedBatches++;
         totalOrdersAssigned += data.count || 0;
       } catch (err) {
-        logger?.error({ error: err, batchIds }, "Failed to process delivery batch");
+        if (isConnectionRefusedError(err)) {
+          logger?.warn(
+            { batchIds },
+            "Internal API is not reachable yet (ECONNREFUSED). Will retry batch assignment on next scheduled poll.",
+          );
+        } else {
+          logger?.error({ error: err, batchIds }, "Failed to process delivery batch");
+        }
       }
     }
   }

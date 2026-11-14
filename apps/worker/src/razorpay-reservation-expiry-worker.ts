@@ -58,19 +58,32 @@ export function startRazorpayReservationExpiryPolling(logger: Logger) {
         logger.info(result, "Razorpay reservation expiry batch processed");
       }
     } catch (error) {
-      logger.error({ error }, "Razorpay reservation expiry poll failed");
+      if (isConnectionRefusedError(error)) {
+        logger.warn(
+          { timeoutMinutes, batchSize },
+          "Internal API is not reachable yet (ECONNREFUSED). Will retry on next scheduled poll.",
+        );
+      } else {
+        logger.error({ error }, "Razorpay reservation expiry poll failed");
+      }
     } finally {
       running = false;
     }
   };
 
-  void poll();
-  setInterval(() => {
+  const initialDelayMs = Math.min(pollIntervalMs, 5_000);
+  const initialTimer = setTimeout(() => {
+    void poll();
+  }, initialDelayMs);
+  initialTimer.unref?.();
+
+  const intervalTimer = setInterval(() => {
     void poll();
   }, pollIntervalMs);
+  intervalTimer.unref?.();
 
   logger.info(
-    { pollIntervalMs, timeoutMinutes, batchSize },
+    { pollIntervalMs, timeoutMinutes, batchSize, initialDelayMs },
     "Razorpay reservation expiry worker started",
   );
 }
@@ -116,4 +129,30 @@ export function normalizeInternalApiBaseUrl(value: string) {
 function positiveInteger(value: string | undefined, fallback: number) {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+export function isConnectionRefusedError(error: unknown): boolean {
+  if (!error) return false;
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "object" && error !== null && "message" in error
+        ? String((error as { message?: unknown }).message)
+        : String(error);
+  if (message.includes("ECONNREFUSED")) return true;
+  if (typeof error === "object" && error !== null && "cause" in error) {
+    const cause = (error as { cause?: unknown }).cause;
+    if (
+      cause &&
+      typeof cause === "object" &&
+      "code" in cause &&
+      (cause as { code?: unknown }).code === "ECONNREFUSED"
+    ) {
+      return true;
+    }
+    if (String(cause).includes("ECONNREFUSED")) {
+      return true;
+    }
+  }
+  return false;
 }
