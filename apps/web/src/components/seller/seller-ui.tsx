@@ -206,8 +206,8 @@ export function SellerWorkspaceRoot({ children }: { children: ReactNode }) {
     );
   }
 
-  // When signed out on the public /seller landing page, render without the seller portal frame/sidebar
-  if (pathname === "/seller" && (isSignedOut || !sellerAuth.enabled)) {
+  // On the public /seller landing page without active seller workspace, render full-bleed without the portal frame/sidebar
+  if (pathname === "/seller" && !showSidebar) {
     return (
       <SellerWorkspaceRootContext.Provider value>
         <MaintenanceGate scope="seller">

@@ -25,14 +25,21 @@ import {
   Wrench,
   Smartphone,
   Check,
+  LogOut,
 } from "lucide-react";
+import { SignOutButton } from "@clerk/nextjs";
+import { useCustomerAuth } from "@/components/auth/indihub-auth-context";
 import { StorefrontFooter } from "@/components/storefront/storefront-footer";
+
+const clerkConfigured = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
 export function SellerStartWelcome({
   message = "Start selling products, services, or both through one trusted merchant platform.",
 }: {
   message?: string;
 }) {
+  const auth = useCustomerAuth();
+  const isSignedIn = Boolean(auth.enabled && auth.status !== "signed-out");
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
   const [appNotified, setAppNotified] = useState(false);
 
@@ -211,6 +218,14 @@ export function SellerStartWelcome({
           {/* Right: Actions */}
           <div className="flex items-center gap-2 sm:gap-4 shrink-0">
             <Link
+              href="/"
+              className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-[#475467] transition-colors hover:text-[#101828] sm:text-sm"
+            >
+              <Store className="h-4 w-4 text-[#667085]" />
+              <span>Storefront</span>
+            </Link>
+
+            <Link
               href="/contact?topic=seller"
               className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-[#475467] transition-colors hover:text-[#101828] sm:text-sm"
             >
@@ -220,23 +235,47 @@ export function SellerStartWelcome({
 
             <span className="hidden text-[#D0D5DD] sm:inline">|</span>
 
-            <span className="hidden text-xs text-[#475467] md:inline sm:text-sm">
-              Already have an account?
-            </span>
+            {isSignedIn ? (
+              <div className="flex items-center gap-2 sm:gap-3">
+                <Link
+                  href="/seller/choose-plan?mode=retail"
+                  className="inline-flex items-center justify-center rounded-full bg-[#ED3500] px-3.5 py-1.5 text-xs font-bold text-white whitespace-nowrap shadow-xs transition-colors hover:bg-[#D42F00] sm:px-4 sm:text-sm"
+                >
+                  Start Selling
+                </Link>
+                {clerkConfigured ? (
+                  <SignOutButton redirectUrl="/">
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#D0D5DD] bg-white px-3 py-1.5 text-xs font-bold text-[#344054] whitespace-nowrap transition-colors hover:border-[#98A2B3] hover:bg-[#F9FAFB] sm:px-4 sm:text-sm"
+                    >
+                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Logout</span>
+                    </button>
+                  </SignOutButton>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <span className="hidden text-xs text-[#475467] md:inline sm:text-sm">
+                  Already have an account?
+                </span>
 
-            <Link
-              href="/seller/sign-in"
-              className="inline-flex items-center justify-center rounded-full border border-[#D0D5DD] bg-white px-3 py-1.5 text-xs font-bold text-[#344054] whitespace-nowrap transition-colors hover:border-[#98A2B3] hover:bg-[#F9FAFB] sm:px-4 sm:text-sm"
-            >
-              Sign In
-            </Link>
+                <Link
+                  href="/seller/sign-in"
+                  className="inline-flex items-center justify-center rounded-full border border-[#D0D5DD] bg-white px-3 py-1.5 text-xs font-bold text-[#344054] whitespace-nowrap transition-colors hover:border-[#98A2B3] hover:bg-[#F9FAFB] sm:px-4 sm:text-sm"
+                >
+                  Sign In
+                </Link>
 
-            <Link
-              href="/seller/choose-plan?mode=retail"
-              className="inline-flex items-center justify-center rounded-full bg-[#ED3500] px-3.5 py-1.5 text-xs font-bold text-white whitespace-nowrap shadow-xs transition-colors hover:bg-[#D42F00] sm:px-4 sm:text-sm"
-            >
-              Start Selling
-            </Link>
+                <Link
+                  href="/seller/choose-plan?mode=retail"
+                  className="inline-flex items-center justify-center rounded-full bg-[#ED3500] px-3.5 py-1.5 text-xs font-bold text-white whitespace-nowrap shadow-xs transition-colors hover:bg-[#D42F00] sm:px-4 sm:text-sm"
+                >
+                  Start Selling
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -272,16 +311,18 @@ export function SellerStartWelcome({
                   href="/seller/choose-plan?mode=retail"
                   className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[#ED3500] px-7 text-sm font-black text-white shadow-md shadow-[#ED3500]/25 transition-all hover:bg-[#D42F00] hover:shadow-lg active:scale-[0.98]"
                 >
-                  <span>Start Selling</span>
+                  <span>{isSignedIn ? "Start Selling / Register Store" : "Start Selling"}</span>
                   <ArrowRight className="h-4 w-4" />
                 </Link>
 
-                <Link
-                  href="/seller/sign-in"
-                  className="inline-flex h-12 items-center justify-center rounded-xl border border-[#D0D5DD] bg-white px-7 text-sm font-bold text-[#344054] shadow-xs transition-all hover:border-[#98A2B3] hover:bg-[#F9FAFB] active:scale-[0.98]"
-                >
-                  Sign In
-                </Link>
+                {!isSignedIn ? (
+                  <Link
+                    href="/seller/sign-in"
+                    className="inline-flex h-12 items-center justify-center rounded-xl border border-[#D0D5DD] bg-white px-7 text-sm font-bold text-[#344054] shadow-xs transition-all hover:border-[#98A2B3] hover:bg-[#F9FAFB] active:scale-[0.98]"
+                  >
+                    Sign In
+                  </Link>
+                ) : null}
               </div>
 
               {/* Compact Trust Row */}
@@ -632,12 +673,14 @@ export function SellerStartWelcome({
                 <span>Start Selling</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
-              <Link
-                href="/seller/sign-in"
-                className="inline-flex h-12 items-center justify-center rounded-xl border border-[#D0D5DD] bg-white px-7 text-sm font-bold text-[#344054] shadow-xs transition-all hover:border-[#98A2B3] hover:bg-[#F9FAFB] active:scale-[0.98]"
-              >
-                Sign In to Seller Hub
-              </Link>
+              {!isSignedIn ? (
+                <Link
+                  href="/seller/sign-in"
+                  className="inline-flex h-12 items-center justify-center rounded-xl border border-[#D0D5DD] bg-white px-7 text-sm font-bold text-[#344054] shadow-xs transition-all hover:border-[#98A2B3] hover:bg-[#F9FAFB] active:scale-[0.98]"
+                >
+                  Sign In to Seller Hub
+                </Link>
+              ) : null}
             </div>
           </div>
         </div>
