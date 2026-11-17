@@ -35,6 +35,8 @@ This file is both human-readable governance and the machine-readable ownership m
 - `SellerServiceBlockedWindow`
 - `SellerCourierProviderSetting`
 - `SellerDocument`
+- `SellerGstVerification`
+- `SellerGstVerificationHistory`
 - `PrivateUpload`
 - `SellerSubscriptionPlan`
 - `SellerSubscription`
