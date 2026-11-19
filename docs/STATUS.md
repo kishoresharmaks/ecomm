@@ -105,6 +105,7 @@ Dated passes (2026-05-26 unless noted): modal/docs refresh; payment admin/COD/co
   2. Classified Cloudflare edge-injected email obfuscation scripts (`/cdn-cgi/scripts/.../email-decode.min.js`) as benign client-side noise in `apps/web/src/app/security/csp-report/route.ts`, routing reports to `console.info` (stdout) instead of `console.warn` (stderr).
   3. Hardened `apps/web/src/proxy.ts` edge proxy to reject automated scanner `POST` probes to page routes with `405 Method Not Allowed` before Next.js form-parsing internals attempt `request.formData()` and crash with `TypeError: Failed to parse body as FormData`.
   Verified: `@indihub/web` typecheck (0 errors), `@indihub/web` vitest suite (56 test files, 249 tests passed).
+- 2026-11-19: Clerk Auth Route & RSC Transition POST Permission in Web Edge Proxy — Refined edge proxy POST method filter in `apps/web/src/proxy.ts` to explicitly permit Clerk authentication routes (`/sign-in`, `/sign-up`, `/seller/sign-in`, `/seller/sign-up`, `/b2b/sign-in`, `/b2b/sign-up`, `/sso-callback`) and React Server Component (RSC) requests (`Accept: text/x-component`), resolving `405 Method Not Allowed` during Clerk credentials submission and auth session synchronization while continuing to block automated scanner probes to standard page routes. Added unit tests in `src/proxy.test.ts`. Verified: `@indihub/web` typecheck (0 errors), vitest tests (56 files, 251 tests passed), Next.js production build (`pnpm --filter web build`, 179 routes compiled with 0 errors).
 
 
 ## Known Gaps / Caveats

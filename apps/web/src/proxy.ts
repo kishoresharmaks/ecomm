@@ -10,12 +10,41 @@ const clerkConfigured = Boolean(
   process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY,
 );
 
+function isAllowedPostRequest(request: NextRequest): boolean {
+  const pathname = request.nextUrl.pathname;
+
+  // 1. Explicit POST API endpoints
+  if (pathname === "/security/csp-report") {
+    return true;
+  }
+
+  // 2. Clerk auth routes across customer, seller, and B2B portals
+  if (
+    pathname.startsWith("/sign-in") ||
+    pathname.startsWith("/sign-up") ||
+    pathname.startsWith("/seller/sign-in") ||
+    pathname.startsWith("/seller/sign-up") ||
+    pathname.startsWith("/b2b/sign-in") ||
+    pathname.startsWith("/b2b/sign-up") ||
+    pathname.startsWith("/sso-callback")
+  ) {
+    return true;
+  }
+
+  // 3. React Server Component (RSC) and Next.js router client transitions
+  const accept = request.headers.get("accept") || "";
+  if (accept.includes("text/x-component")) {
+    return true;
+  }
+
+  return false;
+}
+
 export function securityProxy(request: NextRequest) {
-  // Next.js App Router attempts to parse FormData for any POST request sent to page routes.
-  // apps/web exposes zero Server Actions (all mutations use REST API client calls)
-  // and only /security/csp-report accepts POST.
-  // Reject POST probes to page routes at the edge to prevent "TypeError: Failed to parse body as FormData".
-  if (request.method === "POST" && request.nextUrl.pathname !== "/security/csp-report") {
+  // Reject malformed POST probes to regular page routes at the edge to prevent
+  // Next.js framework from crashing with "TypeError: Failed to parse body as FormData".
+  // Allow explicit POST endpoints (like CSP reporting), Clerk auth routes, and RSC transitions.
+  if (request.method === "POST" && !isAllowedPostRequest(request)) {
     return new NextResponse(null, { status: 405 });
   }
 
@@ -23,7 +52,7 @@ export function securityProxy(request: NextRequest) {
   // apps/web exposes zero Server Actions (all mutations use REST API client calls).
   // Reject vulnerability scanner probes (e.g. Next-Action: x) and stale action hashes at the edge
   // before Next.js framework internals throw unhandled "Server Reference ID" errors.
-  if (request.headers.has("next-action")) {
+  if (request.headers.has("next-action") && !isAllowedPostRequest(request)) {
     return new NextResponse(null, { status: 404 });
   }
 
