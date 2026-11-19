@@ -11,6 +11,14 @@ const clerkConfigured = Boolean(
 );
 
 export function securityProxy(request: NextRequest) {
+  // Next.js App Router attempts to parse FormData for any POST request sent to page routes.
+  // apps/web exposes zero Server Actions (all mutations use REST API client calls)
+  // and only /security/csp-report accepts POST.
+  // Reject POST probes to page routes at the edge to prevent "TypeError: Failed to parse body as FormData".
+  if (request.method === "POST" && request.nextUrl.pathname !== "/security/csp-report") {
+    return new NextResponse(null, { status: 405 });
+  }
+
   // Next.js App Router intercepts requests with a "Next-Action" header for Server Actions.
   // apps/web exposes zero Server Actions (all mutations use REST API client calls).
   // Reject vulnerability scanner probes (e.g. Next-Action: x) and stale action hashes at the edge

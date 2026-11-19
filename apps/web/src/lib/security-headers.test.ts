@@ -39,6 +39,10 @@ describe("security header helpers", () => {
     expect(connectDirective).toContain("https://us.i.posthog.com");
     expect(scriptDirective).toContain("https://t.1handindia.com");
     expect(connectDirective).toContain("https://t.1handindia.com");
+    expect(scriptDirective).toContain("https://www.clarity.ms");
+    expect(scriptDirective).toContain("https://*.clarity.ms");
+    expect(connectDirective).toContain("https://n.clarity.ms");
+    expect(connectDirective).toContain("https://r.clarity.ms");
     expect(styleDirective).toContain("https://t.1handindia.com");
     expect(styleDirective).toContain("https://us-assets.i.posthog.com");
     expect(fontDirective).toContain("https://t.1handindia.com");

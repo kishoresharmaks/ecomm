@@ -18,6 +18,9 @@ export function isNoisyCspUrl(url: string): boolean {
   if (!url || url === "eval" || url === "inline") {
     return true;
   }
+  if (url.includes("/cdn-cgi/scripts/") || url.includes("cloudflare-static/email-decode")) {
+    return true;
+  }
   return NOISY_CSP_PREFIXES.some((prefix) => url.startsWith(prefix));
 }
 

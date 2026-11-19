@@ -114,6 +114,9 @@ function analyticsScriptOrigins() {
     "https://us-assets.i.posthog.com",
     "https://eu-assets.i.posthog.com",
     "https://*.posthog.com",
+    "https://www.clarity.ms",
+    "https://*.clarity.ms",
+    "https://c.clarity.ms",
   ];
 
   const posthogHostOrigin = originFromUrl(process.env.NEXT_PUBLIC_POSTHOG_HOST);
@@ -155,6 +158,10 @@ function analyticsConnectionOrigins() {
     "https://*.posthog.com",
     "https://us-assets.i.posthog.com",
     "https://eu-assets.i.posthog.com",
+    "https://*.clarity.ms",
+    "https://c.clarity.ms",
+    "https://n.clarity.ms",
+    "https://r.clarity.ms",
   );
 
   return origins;

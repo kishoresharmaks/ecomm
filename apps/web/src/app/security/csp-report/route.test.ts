@@ -16,6 +16,9 @@ describe("CSP Report API route", () => {
     expect(isNoisyCspUrl("chrome-extension://abcdef/script.js")).toBe(true);
     expect(isNoisyCspUrl("moz-extension://abcdef/script.js")).toBe(true);
     expect(isNoisyCspUrl("about:blank")).toBe(true);
+    expect(
+      isNoisyCspUrl("https://1handindia.com/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"),
+    ).toBe(true);
     expect(isNoisyCspUrl("https://evil-script.com/exploit.js")).toBe(false);
   });
 
