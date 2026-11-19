@@ -100,6 +100,11 @@ Dated passes (2026-05-26 unless noted): modal/docs refresh; payment admin/COD/co
   5. **Lifecycle Worker**: Periodic background worker daemon (`seller-gst-lifecycle-worker.ts`) in `apps/worker` with scheduled polling, configurable 90-day verification validity intervals, 14-day graduated compliance grace periods (ensuring temporary provider outages never freeze payouts), and protected batch execution via `POST /api/internal/sellers/reverify-due-gst`.
   6. **Admin Controls & Compliance Center**: Admin seller table badge integration (`SellerVerificationColumn`), GST Certificate waiver handling in approval blocker logic (`sellerApprovalBlockingLabels`), detailed GST Compliance Card in `AdminSellerProfileModal` with GSTN status, verified attributes, manual on-demand re-verification action (`POST /api/admin/sellers/:sellerId/reverify-gst`), and full audit history timeline.
   Verified: `@indihub/database` validation (`pnpm db:validate` passed), `@indihub/api` typecheck (463 files, 0 errors), `@indihub/api` vitest suite (96 files, 589 tests passed), `@indihub/worker` vitest suite (9 files, 29 tests passed), `@indihub/worker` typecheck (0 errors), `@indihub/web` typecheck (0 errors).
+- 2026-11-19: Production Web Security & CSP Noise Elimination — Diagnosed and resolved 3 causes of PM2 error log spam (`indihub-web-error-3.log`):
+  1. Whitelisted Microsoft Clarity telemetry endpoints (`*.clarity.ms`, `c.clarity.ms`, `n.clarity.ms`, `r.clarity.ms`) in `connect-src` and `script-src` in `apps/web/src/lib/security-headers.ts`.
+  2. Classified Cloudflare edge-injected email obfuscation scripts (`/cdn-cgi/scripts/.../email-decode.min.js`) as benign client-side noise in `apps/web/src/app/security/csp-report/route.ts`, routing reports to `console.info` (stdout) instead of `console.warn` (stderr).
+  3. Hardened `apps/web/src/proxy.ts` edge proxy to reject automated scanner `POST` probes to page routes with `405 Method Not Allowed` before Next.js form-parsing internals attempt `request.formData()` and crash with `TypeError: Failed to parse body as FormData`.
+  Verified: `@indihub/web` typecheck (0 errors), `@indihub/web` vitest suite (56 test files, 249 tests passed).
 
 
 ## Known Gaps / Caveats
