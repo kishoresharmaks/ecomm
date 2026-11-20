@@ -64,6 +64,9 @@ export class AdminAuthService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async login(dto: AdminLoginDto, meta: LoginMeta = {}) {
+    if (!dto?.email || typeof dto.email !== "string" || !dto?.password || typeof dto.password !== "string") {
+      throw new BadRequestException("Admin email and password are required.");
+    }
     const email = dto.email.trim().toLowerCase();
     let user = await this.findUserByEmail(email);
 

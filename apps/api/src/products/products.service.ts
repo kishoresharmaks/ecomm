@@ -45,6 +45,7 @@ import {
   paginationFromQuery,
 } from "../common/pagination";
 import { createSlug } from "../common/slug";
+import { sanitizePublicOwnerName } from "../common/privacy-sanitizer";
 import { EMAIL_TRIGGER_EVENTS } from "../notifications/email-trigger-catalog";
 import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -147,7 +148,6 @@ const publicProductInclude = {
       },
     },
   },
-  hsnMaster: true,
   images: {
     orderBy: [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }],
   },
@@ -1298,10 +1298,45 @@ export class ProductsService {
     const decoratedProducts = this.dealPricing ? await this.dealPricing.applyActiveDealsToProducts(products) : products;
     const reviewSummaries = await this.reviewSummariesForProducts(decoratedProducts.map((product) => product.id));
 
-    return decoratedProducts.map((product) => ({
-      ...this.productReadback(product),
-      reviewSummary: reviewSummaries.get(product.id) ?? this.emptyReviewSummary(),
-    }));
+    return decoratedProducts.map((product) => {
+      const readback = this.productReadback(product);
+      const seller = (product as { seller?: { profile?: { contactName?: string | null }; user?: { fullName?: string | null } } }).seller;
+      const sanitizedSeller = seller
+        ? {
+            ...seller,
+            profile: seller.profile
+              ? {
+                  ...seller.profile,
+                  contactName: sanitizePublicOwnerName(seller.profile.contactName),
+                }
+              : null,
+            user: seller.user
+              ? {
+                  fullName: sanitizePublicOwnerName(seller.user.fullName),
+                }
+              : null,
+          }
+        : seller;
+
+      const sanitizedVariants = ((readback as { variants?: Array<Record<string, unknown>> }).variants ?? []).map((v) => {
+        const stock = Number(v.stockQuantity ?? 0);
+        return {
+          ...v,
+          stockQuantity: Math.min(stock, 10),
+          inStock: stock > 0,
+          stockStatus: stock === 0 ? "OUT_OF_STOCK" : stock <= 5 ? "LOW_STOCK" : "IN_STOCK",
+          lowStockQuantity: stock <= 5 && stock > 0 ? stock : null,
+          maxOrderQuantity: Math.max(0, Math.min(stock, 10)),
+        };
+      });
+
+      return {
+        ...readback,
+        seller: sanitizedSeller,
+        variants: sanitizedVariants,
+        reviewSummary: reviewSummaries.get(product.id) ?? this.emptyReviewSummary(),
+      };
+    });
   }
 
   private async reviewSummariesForProducts(productIds: string[]) {

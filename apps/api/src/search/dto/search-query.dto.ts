@@ -2,8 +2,10 @@ import { Transform, Type } from "class-transformer";
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import {
   IsBoolean,
+  IsDefined,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
@@ -46,6 +48,8 @@ function booleanFromQuery(value: unknown) {
 export class SearchQueryDto {
   @ApiPropertyOptional({ example: "smart watch" })
   @Transform(({ value }) => trimString(value))
+  @IsDefined()
+  @IsNotEmpty()
   @IsString()
   @MinLength(2)
   @MaxLength(120)
@@ -76,6 +80,7 @@ export class SearchQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   minPricePaise?: number;
 
   @ApiPropertyOptional({ example: 250000 })
@@ -83,6 +88,7 @@ export class SearchQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   maxPricePaise?: number;
 
   @ApiPropertyOptional({ example: true })
@@ -123,6 +129,8 @@ export class SearchQueryDto {
 export class SearchSuggestionsQueryDto {
   @ApiPropertyOptional({ example: "watch" })
   @Transform(({ value }) => trimString(value))
+  @IsDefined()
+  @IsNotEmpty()
   @IsString()
   @MinLength(2)
   @MaxLength(120)

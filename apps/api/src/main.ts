@@ -10,6 +10,7 @@ import { createCorsOptions } from "./app/cors";
 import { createSwaggerConfig } from "./app/swagger";
 import { PinoNestLogger, apiLogger } from "./common/observability/api-logger";
 import { HttpLoggingInterceptor } from "./common/observability/http-logging.interceptor";
+import { ApiExceptionFilter } from "./common/filters/api-exception.filter";
 import { requestContextMiddleware } from "./common/observability/request-context";
 import { createRateLimitMiddleware, rateLimitOptionsFromEnv } from "./rate-limit/request-rate-limiter";
 
@@ -20,6 +21,7 @@ async function bootstrap() {
   });
   app.useLogger(new PinoNestLogger());
   app.use(requestContextMiddleware);
+  app.useGlobalFilters(new ApiExceptionFilter());
   app.useGlobalInterceptors(new HttpLoggingInterceptor());
 
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));

@@ -30,6 +30,7 @@ import {
   sellerPayoutUpiHint,
   sellerPayoutValue,
 } from "../common/seller-payout-secret";
+import { sanitizePublicOwnerName } from "../common/privacy-sanitizer";
 import { LocationsService } from "../locations/locations.service";
 import { EMAIL_TRIGGER_EVENTS } from "../notifications/email-trigger-catalog";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -709,7 +710,10 @@ export class SellersService {
     locationMatchLevel: PublicSellerLocationMatchLevel = "NONE",
     reviewSummary: PublicReviewSummary = this.emptyReviewSummary(),
   ) {
-    const ownerName = seller.profile?.contactName?.trim() || seller.user?.fullName?.trim() || null;
+    const rawContactName = seller.profile?.contactName?.trim() || null;
+    const sanitizedContactName = sanitizePublicOwnerName(rawContactName);
+    const rawOwnerName = rawContactName || seller.user?.fullName?.trim() || null;
+    const ownerName = sanitizePublicOwnerName(rawOwnerName);
 
     return {
       id: seller.id,
@@ -723,7 +727,7 @@ export class SellersService {
             logoUrl: seller.profile.logoUrl,
             bannerUrl: seller.profile.bannerUrl,
             description: seller.profile.description,
-            contactName: seller.profile.contactName,
+            contactName: sanitizedContactName,
             createdAt: seller.profile.createdAt,
           }
         : null,

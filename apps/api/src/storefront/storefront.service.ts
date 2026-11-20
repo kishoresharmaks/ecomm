@@ -20,6 +20,7 @@ import { isSoldResaleProduct } from "@indihub/shared-types";
 import { ClerkAuthService } from "../auth/clerk-auth.service";
 import { CmsService } from "../cms/cms.service";
 import { paginationFromQuery } from "../common/pagination";
+import { sanitizePublicOwnerName } from "../common/privacy-sanitizer";
 import { StorefrontCacheService } from "./storefront-cache.service";
 import { DealPricingService } from "../deals/deal-pricing.service";
 import { MarketService } from "../market/market.service";
@@ -66,7 +67,6 @@ const publicCategoryCardSelect = {
   defaultTaxClassification: true,
   defaultHsnCode: true,
   defaultSacCode: true,
-  defaultSacMasterId: true,
   defaultGstRatePercent: true,
   defaultTaxDescription: true,
   sortOrder: true,
@@ -756,11 +756,32 @@ export class StorefrontService {
     const reviewSummaries = await this.reviewSummariesForProducts(decoratedProducts.map((product) => product.id));
 
     return Promise.all(
-      decoratedProducts.map(async (product) => ({
-        ...product,
-        variants: await Promise.all(product.variants.map((variant) => this.publicVariantPriceReadback(variant))),
-        reviewSummary: reviewSummaries.get(product.id) ?? this.emptyReviewSummary(),
-      })),
+      decoratedProducts.map(async (product) => {
+        const seller = (product as { seller?: { profile?: { contactName?: string | null }; user?: { fullName?: string | null } } }).seller;
+        const sanitizedSeller = seller
+          ? {
+              ...seller,
+              profile: seller.profile
+                ? {
+                    ...seller.profile,
+                    contactName: sanitizePublicOwnerName(seller.profile.contactName),
+                  }
+                : null,
+              user: seller.user
+                ? {
+                    fullName: sanitizePublicOwnerName(seller.user.fullName),
+                  }
+                : null,
+            }
+          : seller;
+
+        return {
+          ...product,
+          seller: sanitizedSeller,
+          variants: await Promise.all(product.variants.map((variant) => this.publicVariantPriceReadback(variant))),
+          reviewSummary: reviewSummaries.get(product.id) ?? this.emptyReviewSummary(),
+        };
+      }),
     );
   }
 
@@ -785,8 +806,16 @@ export class StorefrontService {
       convert(variant.dealPricePaise),
     ]);
 
+    const rawStock = Number((variant as { stockQuantity?: number | null }).stockQuantity ?? 0);
+    const stockQuantity = Math.min(rawStock, 10);
+
     return {
       ...variant,
+      stockQuantity,
+      inStock: rawStock > 0,
+      stockStatus: rawStock === 0 ? "OUT_OF_STOCK" : rawStock <= 5 ? "LOW_STOCK" : "IN_STOCK",
+      lowStockQuantity: rawStock <= 5 && rawStock > 0 ? rawStock : null,
+      maxOrderQuantity: Math.max(0, Math.min(rawStock, 10)),
       basePricePaise,
       baseMrpPaise,
       baseOriginalPricePaise,

@@ -11,6 +11,7 @@ import {
 } from "@indihub/database";
 import { isSoldResaleProduct } from "@indihub/shared-types";
 import { decodeCursorPayload, encodeCursorPayload } from "../common/pagination";
+import { sanitizePublicOwnerName } from "../common/privacy-sanitizer";
 import { DealPricingService } from "../deals/deal-pricing.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { SearchQueryDto, SearchSuggestionsQueryDto, type SearchSort } from "./dto/search-query.dto";
@@ -65,7 +66,6 @@ const publicProductInclude = {
       },
     },
   },
-  hsnMaster: true,
   images: {
     orderBy: [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }],
   },
@@ -398,10 +398,16 @@ export class SearchService {
   }
 
   private decodeCursor(cursorValue: string | undefined, sort: SearchSort) {
-    const cursor = decodeCursorPayload<SearchCursorPayload>(cursorValue);
-    if (!cursor) {
+    if (!cursorValue) {
       return null;
     }
+
+    const cursor = decodeCursorPayload<SearchCursorPayload>(cursorValue);
+    if (!cursor) {
+      throw new BadRequestException("cursor is malformed.");
+    }
+
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
     if (
       cursor.sort !== sort ||
@@ -409,7 +415,8 @@ export class SearchService {
       typeof cursor.score !== "number" ||
       typeof cursor.sortDate !== "string" ||
       Number.isNaN(new Date(cursor.sortDate).getTime()) ||
-      typeof cursor.id !== "string"
+      typeof cursor.id !== "string" ||
+      !UUID_REGEX.test(cursor.id)
     ) {
       throw new BadRequestException("cursor is invalid for this search sort.");
     }
@@ -508,13 +515,46 @@ export class SearchService {
     const productById = new Map(
       decoratedProducts
         .filter((product) => !isSoldResaleProduct(product))
-        .map((product) => [
-          product.id,
-          {
-            ...product,
-            reviewSummary: reviewSummaries.get(product.id) ?? this.emptyReviewSummary(),
-          },
-        ]),
+        .map((product) => {
+          const seller = product.seller
+            ? {
+                ...product.seller,
+                profile: product.seller.profile
+                  ? {
+                      ...product.seller.profile,
+                      contactName: sanitizePublicOwnerName(product.seller.profile.contactName),
+                    }
+                  : null,
+                user: product.seller.user
+                  ? {
+                      fullName: sanitizePublicOwnerName(product.seller.user.fullName),
+                    }
+                  : null,
+              }
+            : null;
+
+          const variants = (product.variants ?? []).map((v) => {
+            const stock = Number(v.stockQuantity ?? 0);
+            return {
+              ...v,
+              stockQuantity: Math.min(stock, 10),
+              inStock: stock > 0,
+              stockStatus: stock === 0 ? "OUT_OF_STOCK" : stock <= 5 ? "LOW_STOCK" : "IN_STOCK",
+              lowStockQuantity: stock <= 5 && stock > 0 ? stock : null,
+              maxOrderQuantity: Math.max(0, Math.min(stock, 10)),
+            };
+          });
+
+          return [
+            product.id,
+            {
+              ...product,
+              seller,
+              variants,
+              reviewSummary: reviewSummaries.get(product.id) ?? this.emptyReviewSummary(),
+            },
+          ];
+        }),
     );
 
     return ids.flatMap((id) => {
@@ -798,8 +838,8 @@ export class SearchService {
   }
 }
 
-function normalizeSearchQuery(value: string) {
-  return value
+function normalizeSearchQuery(value?: string | null) {
+  return (value ?? "")
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()

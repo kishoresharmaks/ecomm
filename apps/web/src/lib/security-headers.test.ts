@@ -60,6 +60,16 @@ describe("security header helpers", () => {
     expect(directive(csp, "frame-ancestors")).toContain("https://us.posthog.com https://admin.1handindia.com");
   });
 
+  it("does not leak AWS account ID or internal S3 bucket by default, but respects NEXT_PUBLIC_CSP_AWS_S3_ORIGINS", () => {
+    const defaultCsp = buildContentSecurityPolicy({ nonce: "nonce-value", origin: "https://1handindia.com" });
+    expect(defaultCsp).not.toContain("510537391373");
+    expect(defaultCsp).not.toContain("1handindia-private-documents");
+
+    vi.stubEnv("NEXT_PUBLIC_CSP_AWS_S3_ORIGINS", "https://assets.1handindia.com");
+    const configuredCsp = buildContentSecurityPolicy({ nonce: "nonce-value", origin: "https://1handindia.com" });
+    expect(directive(configuredCsp, "connect-src")).toContain("https://assets.1handindia.com");
+  });
+
   it("keeps an explicitly configured local HTTP API usable in production preview", () => {
     vi.stubEnv("NEXT_PUBLIC_WEB_URL", "http://192.168.1.2:3000");
     vi.stubEnv("NEXT_PUBLIC_API_URL", "http://192.168.1.2:4000");
