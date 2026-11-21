@@ -69,7 +69,6 @@ import {
 
 export {
   isSellerOnboardingRequiredError,
-  isSellerProductRuleRejection,
   requiredSellerCapability,
   sellerHasCapability,
 } from "./seller-ui-guards";
