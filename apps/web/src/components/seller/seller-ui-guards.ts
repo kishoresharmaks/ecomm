@@ -46,3 +46,7 @@ export function isSellerOnboardingRequiredError(error: unknown) {
     (error.status === 403 && /seller (profile|account|access) (is )?required|do not have permission to access this resource/i.test(error.message))
   );
 }
+
+export function isSellerProductRuleRejection(error: unknown) {
+  return error instanceof IndihubApiError && error.status === 403;
+}

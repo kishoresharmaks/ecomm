@@ -54,6 +54,7 @@ import {
   SellerTextArea,
   formValue,
   isSellerOnboardingRequiredError,
+  isSellerProductRuleRejection,
   optionalFormValue,
   paiseToRupees,
   rupeesToPaise,
@@ -201,7 +202,9 @@ export function SellerProductsClient({
       }
     },
     onError: (error) => {
-      capturePostHogException(error);
+      if (!isSellerProductRuleRejection(error)) {
+        capturePostHogException(error);
+      }
       setNotice({ tone: "danger", message: userFacingApiErrorMessage(error) });
     }
   });

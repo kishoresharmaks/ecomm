@@ -113,6 +113,7 @@ Dated passes (2026-05-26 unless noted): modal/docs refresh; payment admin/COD/co
   4. **Finding #73 (LOW - CSP Infrastructure Detail Exposure)**: Removed hardcoded fallback origin containing AWS Account ID (`510537391373`) and private S3 bucket name from `connect-src` in `apps/web/src/lib/security-headers.ts`, dynamically reading sanitized environment variables.
   5. **Findings #72 & #90 (Cloudflare TLS & Telemetry Proxy)**: Documented external Cloudflare edge configurations: setting Minimum TLS Version to TLS 1.2 under SSL/TLS Edge Certificates, and restricting CORS origins on `t.1handindia.com` in Cloudflare Page Rules/WAF.
   Verified: `@indihub/api` typecheck (0 errors), vitest tests passed (42 tests in affected suites, zero regressions), `@indihub/web` typecheck (0 errors), vitest security header tests passed (6/6), ESLint passed (0 errors).
+- 2026-11-21: Seller Product Save Exception Tracking Noise — The seller product save mutation no longer sends 403 API responses (shop location, approval, retail capability, plan limit) to PostHog error tracking. `isSellerProductRuleRejection` in `seller-ui-guards.ts` identifies them by `IndihubApiError.status`. The seller still sees the same message. Verified with `@indihub/web` typecheck, eslint on the changed files and test (253 tests).
 
 
 ## Known Gaps / Caveats
