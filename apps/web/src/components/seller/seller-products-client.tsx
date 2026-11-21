@@ -34,7 +34,7 @@ import {
   type ProductTaxClassification,
   type SellerProductPayload
 } from "@/lib/seller-api";
-import { userFacingApiErrorMessage, type IndihubAuthHeaders } from "@/lib/api";
+import { IndihubApiError, userFacingApiErrorMessage, type IndihubAuthHeaders } from "@/lib/api";
 import { capturePostHogEvent, capturePostHogException } from "@/lib/posthog-client";
 import { sellerProductStockBadge } from "@/lib/product-stock-labels";
 import { uploadPublicImage } from "@/lib/public-image-upload";
@@ -201,7 +201,9 @@ export function SellerProductsClient({
       }
     },
     onError: (error) => {
-      capturePostHogException(error);
+      if (!(error instanceof IndihubApiError && error.status === 403)) {
+        capturePostHogException(error);
+      }
       setNotice({ tone: "danger", message: userFacingApiErrorMessage(error) });
     }
   });
