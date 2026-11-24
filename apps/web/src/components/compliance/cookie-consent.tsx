@@ -9,13 +9,16 @@ import {
   primaryGoogleAnalyticsId,
   primaryGoogleTagManagerId,
 } from "@/lib/google-analytics";
+import {
+  cookieConsentDismissedKey as bannerDismissedKey,
+  cookieConsentSessionKey as bannerSessionKey,
+  cookieConsentSettledAttribute,
+  cookieConsentStorageKey as consentStorageKey,
+} from "@/lib/cookie-consent-state";
 
 type ConsentChoice = "essential" | "analytics";
 
-const consentStorageKey = "indihub:privacy:cookie-consent";
 const consentEventName = "indihub-cookie-consent";
-const bannerDismissedKey = "indihub:privacy:cookie-consent-dismissed";
-const bannerSessionKey = "indihub:privacy:cookie-consent-session";
 const cloudflareBeaconToken = process.env.NEXT_PUBLIC_CLOUDFLARE_BEACON_TOKEN?.trim();
 
 function readConsentChoice(): ConsentChoice | null {
@@ -56,19 +59,22 @@ function markBannerShownThisSession() {
 }
 
 export function CookieConsentBanner() {
-  const [bannerVisible, setBannerVisible] = useState(false);
+  // Rendered on the server so it paints with the page instead of after hydration (it is
+  // often the mobile LCP element). The head bootstrap script hides it for settled visitors.
+  const [bannerVisible, setBannerVisible] = useState(true);
 
   useEffect(() => {
     const choice = readConsentChoice();
 
-    // Show banner only if no consent stored AND not already shown this session.
-    if (choice === null && isBannerVisibleThisSession()) {
-      setBannerVisible(true);
+    // Hide once consent is stored or the banner was already answered this session.
+    if (choice !== null || !isBannerVisibleThisSession()) {
+      setBannerVisible(false);
     }
   }, []);
 
   function saveChoice(nextChoice: ConsentChoice) {
     markBannerShownThisSession();
+    document.documentElement.setAttribute(cookieConsentSettledAttribute, "");
     try {
       window.localStorage.setItem(consentStorageKey, JSON.stringify({ choice: nextChoice, savedAt: new Date().toISOString() }));
     } catch {
@@ -100,6 +106,7 @@ export function CookieConsentBanner() {
   return (
     <section
       aria-label="Privacy preferences"
+      data-cookie-consent-banner
       className="fixed inset-x-0 bottom-0 z-[120] border-t border-[#ffc7b8] bg-[#FFFCFB] px-4 py-4 shadow-[0_-18px_48px_rgba(31,41,51,0.16)]"
     >
       <div className="mx-auto grid max-w-6xl gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">

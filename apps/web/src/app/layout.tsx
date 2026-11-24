@@ -3,6 +3,7 @@ import { brandConfig } from "@indihub/config";
 import { headers } from "next/headers";
 import { ConfiguredOriginRedirect } from "@/components/auth/configured-origin-redirect";
 import { Providers } from "@/components/providers";
+import { cookieConsentBootstrapScript } from "@/lib/cookie-consent-state";
 import {
   googleConsentDefaultScript,
   googleTagManagerHeadBootstrapScript,
@@ -64,8 +65,13 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   };
 
   return (
-    <html lang="en" data-scroll-behavior="smooth">
+    <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
+        <script
+          id="indihub-cookie-consent-bootstrap"
+          nonce={nonce}
+          dangerouslySetInnerHTML={{ __html: cookieConsentBootstrapScript() }}
+        />
         <script
           id="indihub-google-consent-default"
           nonce={nonce}
