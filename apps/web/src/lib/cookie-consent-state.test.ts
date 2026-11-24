@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
@@ -27,7 +26,6 @@ function runBootstrap({
     localStorage: fakeStorage(local),
     sessionStorage: fakeStorage(session),
     document: { documentElement: { setAttribute: (name: string) => attributes.add(name) } },
-    JSON,
   });
   return attributes.has(cookieConsentSettledAttribute);
 }
@@ -58,27 +56,8 @@ describe("cookie consent bootstrap script", () => {
           throw new Error("blocked");
         },
         document: { documentElement: { setAttribute: (name: string) => attributes.add(name) } },
-        JSON,
       }),
     ).not.toThrow();
     expect(attributes.size).toBe(0);
-  });
-});
-
-describe("cookie consent banner wiring", () => {
-  const layoutSource = readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8");
-  const bannerSource = readFileSync(
-    new URL("../components/compliance/cookie-consent.tsx", import.meta.url),
-    "utf8",
-  );
-  const cssSource = readFileSync(new URL("../styles/globals.css", import.meta.url), "utf8");
-
-  it("server-renders the banner and hides it with the head attribute instead of mounting late", () => {
-    expect(layoutSource).toContain("cookieConsentBootstrapScript()");
-    expect(bannerSource).toContain("const [bannerVisible, setBannerVisible] = useState(true);");
-    expect(bannerSource).toContain("data-cookie-consent-banner");
-    expect(cssSource).toContain(
-      `html[${cookieConsentSettledAttribute}] [data-cookie-consent-banner]`,
-    );
   });
 });

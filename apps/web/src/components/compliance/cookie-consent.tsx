@@ -10,10 +10,10 @@ import {
   primaryGoogleTagManagerId,
 } from "@/lib/google-analytics";
 import {
-  cookieConsentDismissedKey as bannerDismissedKey,
-  cookieConsentSessionKey as bannerSessionKey,
+  cookieConsentDismissedKey,
+  cookieConsentSessionKey,
   cookieConsentSettledAttribute,
-  cookieConsentStorageKey as consentStorageKey,
+  cookieConsentStorageKey,
 } from "@/lib/cookie-consent-state";
 
 type ConsentChoice = "essential" | "analytics";
@@ -28,11 +28,11 @@ function readConsentChoice(): ConsentChoice | null {
 
   try {
     // Dismissed banner takes priority — implies analytics consent.
-    if (window.localStorage.getItem(bannerDismissedKey) === "true") {
+    if (window.localStorage.getItem(cookieConsentDismissedKey) === "true") {
       return "analytics";
     }
 
-    const raw = window.localStorage.getItem(consentStorageKey);
+    const raw = window.localStorage.getItem(cookieConsentStorageKey);
     if (!raw) {
       return null;
     }
@@ -43,31 +43,20 @@ function readConsentChoice(): ConsentChoice | null {
   }
 }
 
-function isBannerVisibleThisSession(): boolean {
-  if (typeof window === "undefined") {
-    return true;
-  }
-  return window.sessionStorage.getItem(bannerSessionKey) !== "true";
-}
-
 function markBannerShownThisSession() {
   try {
-    window.sessionStorage.setItem(bannerSessionKey, "true");
+    window.sessionStorage.setItem(cookieConsentSessionKey, "true");
   } catch {
     // Ignore storage errors.
   }
 }
 
 export function CookieConsentBanner() {
-  // Rendered on the server so it paints with the page instead of after hydration (it is
-  // often the mobile LCP element). The head bootstrap script hides it for settled visitors.
+  // Server-rendered so it paints before hydration; see cookieConsentBootstrapScript.
   const [bannerVisible, setBannerVisible] = useState(true);
 
   useEffect(() => {
-    const choice = readConsentChoice();
-
-    // Hide once consent is stored or the banner was already answered this session.
-    if (choice !== null || !isBannerVisibleThisSession()) {
+    if (document.documentElement.hasAttribute(cookieConsentSettledAttribute)) {
       setBannerVisible(false);
     }
   }, []);
@@ -76,7 +65,7 @@ export function CookieConsentBanner() {
     markBannerShownThisSession();
     document.documentElement.setAttribute(cookieConsentSettledAttribute, "");
     try {
-      window.localStorage.setItem(consentStorageKey, JSON.stringify({ choice: nextChoice, savedAt: new Date().toISOString() }));
+      window.localStorage.setItem(cookieConsentStorageKey, JSON.stringify({ choice: nextChoice, savedAt: new Date().toISOString() }));
     } catch {
       // Ignore storage errors.
     }
@@ -86,7 +75,7 @@ export function CookieConsentBanner() {
   function dismissBanner() {
     markBannerShownThisSession();
     try {
-      window.localStorage.setItem(bannerDismissedKey, "true");
+      window.localStorage.setItem(cookieConsentDismissedKey, "true");
     } catch {
       // Ignore storage errors.
     }
