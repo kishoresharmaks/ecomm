@@ -43,6 +43,10 @@ body {
     sans-serif;
 }
 
+html[data-cookie-consent-settled] [data-cookie-consent-banner] {
+  display: none;
+}
+
 a {
   color: inherit;
   text-decoration: none;

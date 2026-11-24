@@ -9,13 +9,16 @@ import {
   primaryGoogleAnalyticsId,
   primaryGoogleTagManagerId,
 } from "@/lib/google-analytics";
+import {
+  cookieConsentDismissedKey,
+  cookieConsentSessionKey,
+  cookieConsentSettledAttribute,
+  cookieConsentStorageKey,
+} from "@/lib/cookie-consent-state";
 
 type ConsentChoice = "essential" | "analytics";
 
-const consentStorageKey = "indihub:privacy:cookie-consent";
 const consentEventName = "indihub-cookie-consent";
-const bannerDismissedKey = "indihub:privacy:cookie-consent-dismissed";
-const bannerSessionKey = "indihub:privacy:cookie-consent-session";
 const cloudflareBeaconToken = process.env.NEXT_PUBLIC_CLOUDFLARE_BEACON_TOKEN?.trim();
 
 function readConsentChoice(): ConsentChoice | null {
@@ -25,11 +28,11 @@ function readConsentChoice(): ConsentChoice | null {
 
   try {
     // Dismissed banner takes priority — implies analytics consent.
-    if (window.localStorage.getItem(bannerDismissedKey) === "true") {
+    if (window.localStorage.getItem(cookieConsentDismissedKey) === "true") {
       return "analytics";
     }
 
-    const raw = window.localStorage.getItem(consentStorageKey);
+    const raw = window.localStorage.getItem(cookieConsentStorageKey);
     if (!raw) {
       return null;
     }
@@ -40,37 +43,29 @@ function readConsentChoice(): ConsentChoice | null {
   }
 }
 
-function isBannerVisibleThisSession(): boolean {
-  if (typeof window === "undefined") {
-    return true;
-  }
-  return window.sessionStorage.getItem(bannerSessionKey) !== "true";
-}
-
 function markBannerShownThisSession() {
   try {
-    window.sessionStorage.setItem(bannerSessionKey, "true");
+    window.sessionStorage.setItem(cookieConsentSessionKey, "true");
   } catch {
     // Ignore storage errors.
   }
 }
 
 export function CookieConsentBanner() {
-  const [bannerVisible, setBannerVisible] = useState(false);
+  // Server-rendered so it paints before hydration; see cookieConsentBootstrapScript.
+  const [bannerVisible, setBannerVisible] = useState(true);
 
   useEffect(() => {
-    const choice = readConsentChoice();
-
-    // Show banner only if no consent stored AND not already shown this session.
-    if (choice === null && isBannerVisibleThisSession()) {
-      setBannerVisible(true);
+    if (document.documentElement.hasAttribute(cookieConsentSettledAttribute)) {
+      setBannerVisible(false);
     }
   }, []);
 
   function saveChoice(nextChoice: ConsentChoice) {
     markBannerShownThisSession();
+    document.documentElement.setAttribute(cookieConsentSettledAttribute, "");
     try {
-      window.localStorage.setItem(consentStorageKey, JSON.stringify({ choice: nextChoice, savedAt: new Date().toISOString() }));
+      window.localStorage.setItem(cookieConsentStorageKey, JSON.stringify({ choice: nextChoice, savedAt: new Date().toISOString() }));
     } catch {
       // Ignore storage errors.
     }
@@ -80,7 +75,7 @@ export function CookieConsentBanner() {
   function dismissBanner() {
     markBannerShownThisSession();
     try {
-      window.localStorage.setItem(bannerDismissedKey, "true");
+      window.localStorage.setItem(cookieConsentDismissedKey, "true");
     } catch {
       // Ignore storage errors.
     }
@@ -100,6 +95,7 @@ export function CookieConsentBanner() {
   return (
     <section
       aria-label="Privacy preferences"
+      data-cookie-consent-banner
       className="fixed inset-x-0 bottom-0 z-[120] border-t border-[#ffc7b8] bg-[#FFFCFB] px-4 py-4 shadow-[0_-18px_48px_rgba(31,41,51,0.16)]"
     >
       <div className="mx-auto grid max-w-6xl gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
