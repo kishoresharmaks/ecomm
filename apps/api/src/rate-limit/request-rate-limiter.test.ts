@@ -33,7 +33,7 @@ describe("RequestRateLimiter", () => {
   it("limits anonymous product search to the anonymous search policy", () => {
     const limiter = new RequestRateLimiter({ now: () => 1_000 });
 
-    for (let index = 0; index < 30; index += 1) {
+    for (let index = 0; index < 10; index += 1) {
       const decision = limiter.check(request());
       expect(decision.allowed).toBe(true);
     }
@@ -179,6 +179,12 @@ describe("RequestRateLimiter", () => {
     expect(limiter.check(request({ forwardedFor: "203.0.113.10, 10.0.0.1" })).allowed).toBe(true);
     expect(limiter.check(request({ forwardedFor: "203.0.113.11, 10.0.0.1" })).allowed).toBe(true);
     expect(limiter.check(request({ forwardedFor: "203.0.113.10, 10.0.0.1" })).allowed).toBe(false);
+    expect(
+      limiter.check(request({ headers: { "cf-connecting-ip": "198.51.100.77" }, forwardedFor: "203.0.113.10" })).allowed,
+    ).toBe(true);
+    expect(
+      limiter.check(request({ headers: { "cf-connecting-ip": "198.51.100.77" }, forwardedFor: "203.0.113.99" })).allowed,
+    ).toBe(false);
   });
 
   it("reads environment overrides for production tuning", () => {

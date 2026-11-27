@@ -103,7 +103,7 @@ const defaultPolicies: Record<PolicyName, RateLimitPolicy> = {
   },
   searchAnonymous: {
     name: "search-anonymous",
-    max: 30,
+    max: 10,
     windowMs: oneMinute,
     message: "Too many searches. Please wait a minute and try again.",
   },
@@ -324,6 +324,11 @@ export class RequestRateLimiter {
 
   private clientIp(request: RateLimitRequest) {
     if (this.trustProxyHeaders) {
+      const cfConnectingIp = readHeader(request.headers, "cf-connecting-ip");
+      if (cfConnectingIp) {
+        return cfConnectingIp.trim();
+      }
+
       const forwardedFor = readHeader(request.headers, "x-forwarded-for");
       if (forwardedFor) {
         return forwardedFor.split(",")[0]?.trim() || "unknown";

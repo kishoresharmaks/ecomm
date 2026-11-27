@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { HealthController } from "./health.controller";
 
 describe("HealthController", () => {
-  it("returns the public legacy liveness response", () => {
+  it("hides internal service name on unauthenticated liveness responses", async () => {
     const controller = new HealthController({
       liveness: () => ({
         ok: true,
@@ -12,10 +12,47 @@ describe("HealthController", () => {
       }),
     } as never);
 
-    expect(controller.getHealth()).toEqual({
+    await expect(controller.getHealth({ headers: {} })).resolves.toEqual({
       ok: true,
       status: "live",
+      timestamp: "2026-07-31T00:00:00.000Z",
+      brand: "1HandIndia",
+    });
+
+    await expect(controller.getLiveness({ headers: {} })).resolves.toEqual({
+      ok: true,
+      status: "live",
+      timestamp: "2026-07-31T00:00:00.000Z",
+    });
+  });
+
+  it("returns service name on liveness for authenticated admins and ignores invalid cookies", async () => {
+    const liveness = {
+      ok: true,
+      status: "live" as const,
       service: "indihub-api",
+      timestamp: "2026-07-31T00:00:00.000Z",
+    };
+    const controller = new HealthController(
+      { liveness: () => liveness } as never,
+      {
+        resolveRequestHeaders: async (headers: Record<string, unknown>) => {
+          if (headers.authorization === "Bearer expired") {
+            throw new Error("Admin session has expired.");
+          }
+          return headers.authorization ? { id: "admin_1" } : null;
+        },
+      } as never,
+    );
+
+    await expect(controller.getHealth({ headers: { authorization: "Bearer ih_admin_x" } })).resolves.toEqual({
+      ...liveness,
+      brand: "1HandIndia",
+    });
+
+    await expect(controller.getHealth({ headers: { authorization: "Bearer expired" } })).resolves.toEqual({
+      ok: true,
+      status: "live",
       timestamp: "2026-07-31T00:00:00.000Z",
       brand: "1HandIndia",
     });

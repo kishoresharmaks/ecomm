@@ -17,14 +17,37 @@ export class HealthController {
 
   @Get()
   @ApiOperation({ summary: "Check API liveness using the legacy compatibility endpoint." })
-  getHealth() {
-    return { ...this.health.liveness(), brand: brandConfig.name };
+  async getHealth(
+    @Req() request?: { headers?: Record<string, string | string[] | undefined> },
+  ) {
+    const liveness = this.health.liveness();
+    if (await this.isAuthenticatedAdmin(request)) {
+      return { ...liveness, brand: brandConfig.name };
+    }
+
+    return {
+      ok: liveness.ok,
+      status: liveness.status,
+      timestamp: liveness.timestamp,
+      brand: brandConfig.name,
+    };
   }
 
   @Get("live")
   @ApiOperation({ summary: "Check whether the API process is alive." })
-  getLiveness() {
-    return this.health.liveness();
+  async getLiveness(
+    @Req() request?: { headers?: Record<string, string | string[] | undefined> },
+  ) {
+    const liveness = this.health.liveness();
+    if (await this.isAuthenticatedAdmin(request)) {
+      return liveness;
+    }
+
+    return {
+      ok: liveness.ok,
+      status: liveness.status,
+      timestamp: liveness.timestamp,
+    };
   }
 
   @Get("ready")
@@ -35,10 +58,7 @@ export class HealthController {
   ) {
     const readiness = await this.health.readiness();
     if (!readiness.ok) response.status(503);
-    const adminUser = request?.headers
-      ? await this.adminAuth?.resolveRequestHeaders(request.headers)
-      : null;
-    if (adminUser) {
+    if (await this.isAuthenticatedAdmin(request)) {
       return readiness;
     }
 
@@ -47,5 +67,19 @@ export class HealthController {
       status: readiness.ok ? ("ready" as const) : ("not_ready" as const),
       timestamp: readiness.timestamp,
     };
+  }
+
+  private async isAuthenticatedAdmin(
+    request?: { headers?: Record<string, string | string[] | undefined> },
+  ) {
+    if (!request?.headers || !this.adminAuth) {
+      return false;
+    }
+
+    try {
+      return Boolean(await this.adminAuth.resolveRequestHeaders(request.headers));
+    } catch {
+      return false;
+    }
   }
 }
