@@ -1132,8 +1132,16 @@ export class StorageService {
     if (
       !allowedRoots.some((prefix) => normalizedKey.startsWith(prefix)) ||
       blockedPrefixes.some((prefix) => normalizedKey.startsWith(prefix)) ||
-      /^(?:(?:1handindia|indihub)\/)?sellers\/[^/]+\/documents\//.test(normalizedKey)
+      /^(?:(?:1handindia|indihub)\/)?sellers\/[^/]+\/documents\//.test(normalizedKey) ||
+      /\b(?:docs?|documents?|proofs?|invoices?|reports?)\b/i.test(normalizedKey)
     ) {
+      throw new BadRequestException("Image key is invalid.");
+    }
+
+    const allowedExtensions = [".jpg", ".jpeg", ".png", ".webp", ".svg", ".gif", ".avif"];
+    const lowerKey = normalizedKey.toLowerCase();
+    const hasImageExt = allowedExtensions.some((ext) => lowerKey.endsWith(ext));
+    if (!hasImageExt) {
       throw new BadRequestException("Image key is invalid.");
     }
 
