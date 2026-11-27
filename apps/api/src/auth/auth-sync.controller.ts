@@ -7,6 +7,7 @@ import { SyncCurrentUserDto } from "./dto/sync-current-user.dto";
 import { SyncAuthUserDto } from "./dto/sync-auth-user.dto";
 import { AuthUsersService } from "./auth-users.service";
 import { encryptForBearerSession } from "../common/encrypted-response";
+import { safeSecretEquals } from "../common/security-helpers";
 
 @ApiTags("Auth")
 @Controller("auth")
@@ -24,7 +25,7 @@ export class AuthSyncController {
   syncUser(@Headers("x-indihub-sync-secret") syncSecret: string | undefined, @Body() dto: SyncAuthUserDto) {
     const expectedSecret = process.env.INDIHUB_AUTH_SYNC_SECRET ?? process.env.CLERK_WEBHOOK_SECRET;
 
-    if (!expectedSecret || syncSecret !== expectedSecret) {
+    if (!safeSecretEquals(syncSecret, expectedSecret)) {
       throw new UnauthorizedException("Valid 1HandIndia auth sync secret is required.");
     }
 

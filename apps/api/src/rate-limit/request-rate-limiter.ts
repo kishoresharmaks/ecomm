@@ -56,6 +56,7 @@ type RequestRateLimiterOptions = {
 };
 
 type PolicyName =
+  | "adminAuth"
   | "auth"
   | "admin"
   | "checkout"
@@ -70,6 +71,12 @@ type PolicyName =
 const oneMinute = 60_000;
 
 const defaultPolicies: Record<PolicyName, RateLimitPolicy> = {
+  adminAuth: {
+    name: "admin-auth",
+    max: 10,
+    windowMs: oneMinute,
+    message: "Too many sign-in attempts. Please wait a minute and try again.",
+  },
   auth: {
     name: "auth",
     max: 20,
@@ -259,6 +266,13 @@ export class RequestRateLimiter {
       return authenticatedPrincipal ? "searchAuthenticated" : "searchAnonymous";
     }
 
+    if (
+      route.method === "POST" &&
+      (route.pathname === "/admin/auth/login" || route.pathname === "/admin/auth/mfa/verify")
+    ) {
+      return "adminAuth";
+    }
+
     if (route.pathname.startsWith("/admin/auth") || route.pathname.startsWith("/auth")) {
       return "auth";
     }
@@ -398,6 +412,7 @@ export function rateLimitOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): R
     trustProxyHeaders: env.INDIHUB_TRUST_PROXY_HEADERS === "true",
     ...(env.REDIS_URL ? { redisUrl: env.REDIS_URL } : {}),
     policies: {
+      adminAuth: maxOverride(env.INDIHUB_RATE_LIMIT_ADMIN_AUTH_PER_MINUTE),
       auth: maxOverride(env.INDIHUB_RATE_LIMIT_AUTH_PER_MINUTE),
       admin: maxOverride(env.INDIHUB_RATE_LIMIT_ADMIN_PER_MINUTE),
       checkout: maxOverride(env.INDIHUB_RATE_LIMIT_CHECKOUT_PER_MINUTE),

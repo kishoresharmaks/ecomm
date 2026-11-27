@@ -782,4 +782,23 @@ describe("ProductsService", () => {
       },
     });
   });
+
+  it("omits internal product and variant fields from public product queries", async () => {
+    prisma.client.product.findFirst.mockResolvedValue(publicProductWithStock("New", 15));
+    const service = new ProductsService(prisma as never, notifications as never, { isAvailable: () => false } as never);
+
+    await service.getPublicProduct("product-1");
+
+    const callArg = prisma.client.product.findFirst.mock.calls[0]?.[0] as {
+      select?: Record<string, unknown>;
+      include?: unknown;
+    };
+    expect(callArg.include).toBeUndefined();
+    expect(callArg.select).toBeDefined();
+    expect(callArg.select).not.toHaveProperty("hsnMasterId");
+    expect(callArg.select).not.toHaveProperty("searchText");
+    expect(callArg.select).not.toHaveProperty("weightKg");
+    const variantSelect = (callArg.select?.variants as { select?: Record<string, unknown> })?.select;
+    expect(variantSelect).not.toHaveProperty("sku");
+  });
 });

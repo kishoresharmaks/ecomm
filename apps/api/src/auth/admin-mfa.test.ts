@@ -107,5 +107,40 @@ describe("Admin MFA Cryptography & TOTP Engine", () => {
     const expiredTicket = generateMfaTicket(userId, credentialId, -10);
     expect(verifyMfaTicket(expiredTicket)).toBeNull();
   });
+
+  it("fails closed in production when no MFA encryption key environment variable is configured", () => {
+    const origNodeEnv = process.env.NODE_ENV;
+    const origIndiEnv = process.env.INDIHUB_ENV;
+    const origMfaKey = process.env.ADMIN_MFA_SECRET_KEY;
+    const origSessionSecret = process.env.SESSION_SECRET;
+    const origAdminSessionSecret = process.env.ADMIN_SESSION_SECRET;
+    const origDbUrl = process.env.DATABASE_URL;
+
+    try {
+      process.env.NODE_ENV = "production";
+      delete process.env.INDIHUB_ENV;
+      delete process.env.ADMIN_MFA_SECRET_KEY;
+      delete process.env.SESSION_SECRET;
+      delete process.env.ADMIN_SESSION_SECRET;
+      delete process.env.DATABASE_URL;
+
+      expect(() => generateMfaTicket("user-1", "cred-1")).toThrow(
+        "Admin MFA key is not configured.",
+      );
+    } finally {
+      if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = origNodeEnv;
+      if (origIndiEnv === undefined) delete process.env.INDIHUB_ENV;
+      else process.env.INDIHUB_ENV = origIndiEnv;
+      if (origMfaKey === undefined) delete process.env.ADMIN_MFA_SECRET_KEY;
+      else process.env.ADMIN_MFA_SECRET_KEY = origMfaKey;
+      if (origSessionSecret === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = origSessionSecret;
+      if (origAdminSessionSecret === undefined) delete process.env.ADMIN_SESSION_SECRET;
+      else process.env.ADMIN_SESSION_SECRET = origAdminSessionSecret;
+      if (origDbUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = origDbUrl;
+    }
+  });
 });
 

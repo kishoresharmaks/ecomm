@@ -38,12 +38,65 @@ const publicProductVariantSelect = {
   attributes: true,
 } satisfies Prisma.ProductVariantSelect;
 
-const publicProductInclude = {
+const publicCategorySelect = {
+  id: true,
+  parentId: true,
+  productTemplateId: true,
+  name: true,
+  slug: true,
+  description: true,
+  imageUrl: true,
+  defaultTaxClassification: true,
+  defaultHsnCode: true,
+  defaultSacCode: true,
+  defaultGstRatePercent: true,
+  defaultTaxDescription: true,
+  sortOrder: true,
+} satisfies Prisma.CategorySelect;
+
+const publicProductSelect = {
+  id: true,
+  sellerId: true,
+  categoryId: true,
+  name: true,
+  slug: true,
+  description: true,
+  status: true,
+  approvalStatus: true,
+  listingMode: true,
+  attributes: true,
+  taxClassification: true,
+  hsnCode: true,
+  gstRatePercent: true,
+  isFeatured: true,
+  createdAt: true,
   category: {
-    include: {
+    select: {
+      ...publicCategorySelect,
       productTemplate: {
-        include: {
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          description: true,
+          status: true,
+          listingMode: true,
+          sortOrder: true,
           fields: {
+            select: {
+              id: true,
+              label: true,
+              fieldKey: true,
+              fieldType: true,
+              scope: true,
+              isRequired: true,
+              options: true,
+              placeholder: true,
+              helpText: true,
+              isFilterable: true,
+              isSearchable: true,
+              sortOrder: true,
+            },
             orderBy: [{ scope: "asc" as const }, { sortOrder: "asc" as const }, { label: "asc" as const }],
           },
         },
@@ -67,13 +120,20 @@ const publicProductInclude = {
     },
   },
   images: {
+    select: {
+      id: true,
+      url: true,
+      altText: true,
+      sortOrder: true,
+      isPrimary: true,
+    },
     orderBy: [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }],
   },
   variants: {
     select: publicProductVariantSelect,
     orderBy: [{ createdAt: "asc" as const }],
   },
-};
+} satisfies Prisma.ProductSelect;
 
 type SearchCursorPayload = {
   sort: SearchSort;
@@ -506,7 +566,7 @@ export class SearchService {
           status: CategoryStatus.ACTIVE,
         },
       },
-      include: publicProductInclude,
+      select: publicProductSelect,
     });
     const decoratedProducts = this.dealPricing
       ? await this.dealPricing.applyActiveDealsToProducts(products)
@@ -636,7 +696,8 @@ export class SearchService {
         deletedAt: null,
         status: CategoryStatus.ACTIVE,
       },
-      include: {
+      select: {
+        ...publicCategorySelect,
         _count: {
           select: { products: true },
         },

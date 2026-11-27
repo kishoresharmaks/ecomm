@@ -229,4 +229,17 @@ describe("RequestRateLimiter", () => {
     expect((await limiter.checkDistributed(request({ url: "/api/admin/users" }))).allowed).toBe(false);
     expect(redisClient.disconnect).toHaveBeenCalledTimes(1);
   });
+
+  it("enforces the stricter admin-auth budget on back-office login and MFA verify POST routes", () => {
+    const limiter = new RequestRateLimiter({ now: () => 1_000 });
+
+    for (let index = 0; index < 10; index += 1) {
+      expect(limiter.check(request({ method: "POST", url: "/api/admin/auth/login" })).allowed).toBe(true);
+    }
+
+    const blocked = limiter.check(request({ method: "POST", url: "/api/admin/auth/login" }));
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.policy.name).toBe("admin-auth");
+    expect(blocked.policy.max).toBe(10);
+  });
 });

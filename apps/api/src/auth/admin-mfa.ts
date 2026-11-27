@@ -1,17 +1,26 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { ServiceUnavailableException } from "@nestjs/common";
+import { isProductionRuntime } from "../common/security-helpers";
 
 const RFC4648_BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const RECOVERY_CODE_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // excludes 0, 1, I, O for readability
 const MFA_TICKET_PREFIX = "ih_mfa_";
 
 function getMasterMfaKey(customKey?: string): Buffer {
-  const rawKey =
+  const configuredKey =
     customKey ||
     process.env.ADMIN_MFA_SECRET_KEY ||
     process.env.SESSION_SECRET ||
-    process.env.DATABASE_URL ||
-    "indihub-default-admin-mfa-encryption-key-2026";
+    process.env.ADMIN_SESSION_SECRET ||
+    process.env.DATABASE_URL;
 
+  if (!configuredKey && isProductionRuntime()) {
+    throw new ServiceUnavailableException(
+      "Admin MFA key is not configured. Set ADMIN_MFA_SECRET_KEY or SESSION_SECRET.",
+    );
+  }
+
+  const rawKey = configuredKey || "indihub-default-admin-mfa-encryption-key-2026";
   return createHash("sha256").update(rawKey).digest();
 }
 

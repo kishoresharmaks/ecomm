@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Inject, Injectable, 
 import { Reflector } from "@nestjs/core";
 import { RoleCode, UserStatus } from "@indihub/database";
 import { isCorsOriginAllowed } from "../../app/cors";
+import { isDevAuthAllowed } from "../../common/security-helpers";
 import { PrismaService } from "../../prisma/prisma.service";
 import { AdminAuthService } from "../admin-auth.service";
 import { AdminImpersonationService } from "../admin-impersonation.service";
@@ -154,7 +155,7 @@ export class AuthGuard implements CanActivate {
   }
 
   private allowDevAuth() {
-    return process.env.NODE_ENV !== "production" || process.env.INDIHUB_ALLOW_DEV_AUTH === "true";
+    return isDevAuthAllowed();
   }
 
   private readHeader(request: IndiHubRequest, name: string) {

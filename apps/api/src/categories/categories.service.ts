@@ -34,6 +34,51 @@ export class CategoriesService {
     }
   };
 
+  private readonly publicProductTemplateSelect = {
+    id: true,
+    name: true,
+    code: true,
+    description: true,
+    status: true,
+    listingMode: true,
+    sortOrder: true,
+    fields: {
+      select: {
+        id: true,
+        label: true,
+        fieldKey: true,
+        fieldType: true,
+        scope: true,
+        isRequired: true,
+        options: true,
+        placeholder: true,
+        helpText: true,
+        isFilterable: true,
+        isSearchable: true,
+        sortOrder: true,
+      },
+      orderBy: [{ scope: "asc" as const }, { sortOrder: "asc" as const }, { label: "asc" as const }],
+    },
+  };
+
+  private readonly publicCategoryBaseSelect = {
+    id: true,
+    parentId: true,
+    productTemplateId: true,
+    name: true,
+    slug: true,
+    description: true,
+    imageUrl: true,
+    defaultHsnCode: true,
+    defaultSacCode: true,
+    defaultGstRatePercent: true,
+    defaultTaxClassification: true,
+    defaultTaxDescription: true,
+    status: true,
+    sortOrder: true,
+    createdAt: true,
+  };
+
   listPublicCategories(): Promise<unknown> {
     return this.prisma.client.category.findMany({
       where: {
@@ -41,19 +86,21 @@ export class CategoriesService {
         deletedAt: null,
         parentId: null
       },
-      include: {
+      select: {
+        ...this.publicCategoryBaseSelect,
         productTemplate: {
-          include: this.productTemplateInclude
+          select: this.publicProductTemplateSelect,
         },
         children: {
           where: {
             status: CategoryStatus.ACTIVE,
             deletedAt: null
           },
-          include: {
+          select: {
+            ...this.publicCategoryBaseSelect,
             productTemplate: {
-              include: this.productTemplateInclude
-            }
+              select: this.publicProductTemplateSelect,
+            },
           },
           orderBy: [{ sortOrder: "asc" }, { name: "asc" }]
         },
@@ -72,20 +119,24 @@ export class CategoriesService {
         status: CategoryStatus.ACTIVE,
         deletedAt: null
       },
-      include: {
+      select: {
+        ...this.publicCategoryBaseSelect,
         productTemplate: {
-          include: this.productTemplateInclude
+          select: this.publicProductTemplateSelect,
         },
-        parent: true,
+        parent: {
+          select: this.publicCategoryBaseSelect,
+        },
         children: {
           where: {
             status: CategoryStatus.ACTIVE,
             deletedAt: null
           },
-          include: {
+          select: {
+            ...this.publicCategoryBaseSelect,
             productTemplate: {
-              include: this.productTemplateInclude
-            }
+              select: this.publicProductTemplateSelect,
+            },
           },
           orderBy: [{ sortOrder: "asc" }, { name: "asc" }]
         }

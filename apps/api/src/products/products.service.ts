@@ -106,7 +106,6 @@ const publicSellerProfileSelect = {
 
 const publicProductVariantSelect = {
   id: true,
-  sku: true,
   variantName: true,
   pricePaise: true,
   mrpPaise: true,
@@ -120,17 +119,70 @@ const publicProductVariantSelect = {
   attributes: true,
 } satisfies Prisma.ProductVariantSelect;
 
-const publicProductInclude = {
-  category: {
-    include: {
-      productTemplate: {
-        include: {
-          fields: {
-            orderBy: [{ scope: "asc" as const }, { sortOrder: "asc" as const }, { label: "asc" as const }],
-          },
-        },
-      },
+const publicProductTemplateSelect = {
+  id: true,
+  name: true,
+  code: true,
+  description: true,
+  status: true,
+  listingMode: true,
+  sortOrder: true,
+  fields: {
+    select: {
+      id: true,
+      label: true,
+      fieldKey: true,
+      fieldType: true,
+      scope: true,
+      isRequired: true,
+      options: true,
+      placeholder: true,
+      helpText: true,
+      isFilterable: true,
+      isSearchable: true,
+      sortOrder: true,
     },
+    orderBy: [{ scope: "asc" as const }, { sortOrder: "asc" as const }, { label: "asc" as const }],
+  },
+} satisfies Prisma.ProductTemplateSelect;
+
+const publicCategorySelect = {
+  id: true,
+  parentId: true,
+  productTemplateId: true,
+  name: true,
+  slug: true,
+  description: true,
+  imageUrl: true,
+  defaultTaxClassification: true,
+  defaultHsnCode: true,
+  defaultSacCode: true,
+  defaultGstRatePercent: true,
+  defaultTaxDescription: true,
+  sortOrder: true,
+  productTemplate: {
+    select: publicProductTemplateSelect,
+  },
+} satisfies Prisma.CategorySelect;
+
+const publicProductSelect = {
+  id: true,
+  sellerId: true,
+  categoryId: true,
+  name: true,
+  slug: true,
+  description: true,
+  status: true,
+  approvalStatus: true,
+  listingMode: true,
+  attributes: true,
+  taxClassification: true,
+  hsnCode: true,
+  gstRatePercent: true,
+  isFeatured: true,
+  createdAt: true,
+  category: {
+    select: publicCategorySelect,
   },
   seller: {
     select: {
@@ -149,6 +201,13 @@ const publicProductInclude = {
     },
   },
   images: {
+    select: {
+      id: true,
+      url: true,
+      altText: true,
+      sortOrder: true,
+      isPrimary: true,
+    },
     orderBy: [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }],
   },
   variants: {
@@ -167,7 +226,7 @@ const publicProductInclude = {
     },
     orderBy: { deliveryMode: "asc" as const },
   },
-};
+} satisfies Prisma.ProductSelect;
 
 const productAutoApproveSettingKey = "products.auto_approve.enabled";
 const defaultProductDeliveryModes = [
@@ -267,7 +326,7 @@ export class ProductsService {
           approvalStatus: ApprovalStatus.APPROVED,
         },
       },
-      include: publicProductInclude,
+      select: publicProductSelect,
     });
 
     if (!product || isSoldResaleProduct(product)) {
@@ -1276,7 +1335,7 @@ export class ProductsService {
 
     const products = await this.prisma.client.product.findMany({
       where: { id: { in: productIds } },
-      include: publicProductInclude,
+      select: publicProductSelect,
     });
     const productById = new Map(products.map((product) => [product.id, product]));
 

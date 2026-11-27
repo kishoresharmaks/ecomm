@@ -1,6 +1,7 @@
 import { Body, Controller, Headers, Inject, Post, UnauthorizedException } from "@nestjs/common";
 import { ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { Public } from "../../auth/decorators/public.decorator";
+import { safeSecretEquals } from "../../common/security-helpers";
 import { FirstAdminDto } from "./dto/first-admin.dto";
 import { AdminBootstrapService } from "./admin-bootstrap.service";
 
@@ -19,7 +20,7 @@ export class AdminBootstrapController {
   ) {
     const expectedSecret = process.env.INDIHUB_BOOTSTRAP_SECRET;
 
-    if (!expectedSecret || bootstrapSecret !== expectedSecret) {
+    if (!safeSecretEquals(bootstrapSecret, expectedSecret)) {
       throw new UnauthorizedException("Valid 1HandIndia bootstrap secret is required.");
     }
 

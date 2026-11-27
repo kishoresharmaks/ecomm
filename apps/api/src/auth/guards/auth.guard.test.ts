@@ -180,6 +180,30 @@ describe("AuthGuard", () => {
       ),
     ).resolves.toBe(true);
   });
+
+  it("disables dev header auth when INDIHUB_ALLOW_DEV_AUTH is false or INDIHUB_PRODUCTION is true", async () => {
+    const origAllow = process.env.INDIHUB_ALLOW_DEV_AUTH;
+    const origProd = process.env.INDIHUB_PRODUCTION;
+    const guard = new AuthGuard(reflector as unknown as Reflector, prisma as never, adminAuthService as never, clerkAuthService as never);
+
+    try {
+      process.env.INDIHUB_ALLOW_DEV_AUTH = "false";
+      await expect(
+        guard.canActivate(createContext({ headers: { "x-indihub-user-id": "user_1", "x-clerk-user-id": "clerk_1" } })),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      delete process.env.INDIHUB_ALLOW_DEV_AUTH;
+      process.env.INDIHUB_PRODUCTION = "true";
+      await expect(
+        guard.canActivate(createContext({ headers: { "x-indihub-user-id": "user_1", "x-clerk-user-id": "clerk_1" } })),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    } finally {
+      if (origAllow === undefined) delete process.env.INDIHUB_ALLOW_DEV_AUTH;
+      else process.env.INDIHUB_ALLOW_DEV_AUTH = origAllow;
+      if (origProd === undefined) delete process.env.INDIHUB_PRODUCTION;
+      else process.env.INDIHUB_PRODUCTION = origProd;
+    }
+  });
 });
 
 function createContext(request: Record<string, unknown>) {

@@ -13,6 +13,7 @@ import { AdminAuthService } from "../auth/admin-auth.service";
 import { ClerkAuthService } from "../auth/clerk-auth.service";
 import type { RequestUser } from "../auth/types/indihub-request";
 import { RoleCode, UserStatus } from "@indihub/database";
+import { isDevAuthAllowed } from "../common/security-helpers";
 import { PrismaService } from "../prisma/prisma.service";
 import { B2BService } from "./b2b.service";
 
@@ -143,7 +144,7 @@ export class B2BGateway implements OnGatewayConnection, OnGatewayInit {
   }
 
   private allowDevAuth() {
-    return process.env.NODE_ENV !== "production" || process.env.INDIHUB_ALLOW_DEV_AUTH === "true";
+    return isDevAuthAllowed();
   }
 }
 

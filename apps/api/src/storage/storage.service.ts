@@ -1092,7 +1092,7 @@ export class StorageService {
   }
 
   async publicImageUrl(key: string | undefined) {
-    const normalizedKey = this.normalizePublicImageKey(key);
+    const normalizedKey = this.assertPublicImageRedirectKey(this.normalizePublicImageKey(key));
     const settingMap = await this.storageSettingMap();
     const baseUrl = this.publicImageConfigFromSettings(settingMap).baseUrl;
 
@@ -1104,6 +1104,40 @@ export class StorageService {
       .split("/")
       .map((part) => encodeURIComponent(part))
       .join("/")}`;
+  }
+
+  private assertPublicImageRedirectKey(normalizedKey: string) {
+    const allowedRoots = [
+      `${storageKeyRoot}/`,
+      `${legacyStorageKeyRoot}/`,
+      "categories/",
+      "products/",
+      "sellers/",
+      "stores/",
+      "banners/",
+      "homepage/",
+      "cms/",
+    ];
+    const blockedPrefixes = [
+      `${storageKeyRoot}/b2b/`,
+      `${legacyStorageKeyRoot}/b2b/`,
+      `${storageKeyRoot}/delivery-proofs/`,
+      `${legacyStorageKeyRoot}/delivery-proofs/`,
+      `${storageKeyRoot}/report-exports/`,
+      `${legacyStorageKeyRoot}/report-exports/`,
+      `${storageKeyRoot}/services/`,
+      `${legacyStorageKeyRoot}/services/`,
+    ];
+
+    if (
+      !allowedRoots.some((prefix) => normalizedKey.startsWith(prefix)) ||
+      blockedPrefixes.some((prefix) => normalizedKey.startsWith(prefix)) ||
+      /^(?:(?:1handindia|indihub)\/)?sellers\/[^/]+\/documents\//.test(normalizedKey)
+    ) {
+      throw new BadRequestException("Image key is invalid.");
+    }
+
+    return normalizedKey;
   }
 
   private validatePublicImageMetadata(dto: PublicImageUploadRequestDto) {

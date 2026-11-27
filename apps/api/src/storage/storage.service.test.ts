@@ -690,6 +690,24 @@ describe("StorageService", () => {
     ).resolves.toBe(
       "https://ik.imagekit.io/live-indihub/indihub/sellers/seller_1/products/main-image.jpg",
     );
+
+    await expect(service.publicImageUrl("categories/stationery.jpg")).resolves.toBe(
+      "https://ik.imagekit.io/live-indihub/categories/stationery.jpg",
+    );
+
+    await expect(service.publicImageUrl("etc/passwd")).rejects.toThrow("Image key is invalid.");
+    await expect(
+      service.publicImageUrl("sellers/user_1/documents/pan.pdf"),
+    ).rejects.toThrow("Image key is invalid.");
+    await expect(
+      service.publicImageUrl("1handindia/sellers/user_1/documents/pan.pdf"),
+    ).rejects.toThrow("Image key is invalid.");
+    await expect(
+      service.publicImageUrl("1handindia/b2b/purchase-orders/po-1.pdf"),
+    ).rejects.toThrow("Image key is invalid.");
+    await expect(
+      service.publicImageUrl("1handindia/delivery-proofs/delivery_proof/pod.jpg"),
+    ).rejects.toThrow("Image key is invalid.");
   });
 
   it("validates stored image references as portable asset keys", () => {

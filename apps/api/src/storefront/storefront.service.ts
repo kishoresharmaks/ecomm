@@ -21,6 +21,7 @@ import { ClerkAuthService } from "../auth/clerk-auth.service";
 import { CmsService } from "../cms/cms.service";
 import { paginationFromQuery } from "../common/pagination";
 import { sanitizePublicOwnerName } from "../common/privacy-sanitizer";
+import { isDevAuthAllowed } from "../common/security-helpers";
 import { StorefrontCacheService } from "./storefront-cache.service";
 import { DealPricingService } from "../deals/deal-pricing.service";
 import { MarketService } from "../market/market.service";
@@ -87,7 +88,22 @@ const publicProductVariantSelect = {
   attributes: true,
 } satisfies Prisma.ProductVariantSelect;
 
-const publicProductInclude = {
+const publicProductSelect = {
+  id: true,
+  sellerId: true,
+  categoryId: true,
+  name: true,
+  slug: true,
+  description: true,
+  status: true,
+  approvalStatus: true,
+  listingMode: true,
+  attributes: true,
+  taxClassification: true,
+  hsnCode: true,
+  gstRatePercent: true,
+  isFeatured: true,
+  createdAt: true,
   category: {
     select: publicCategoryCardSelect,
   },
@@ -133,7 +149,7 @@ const publicProductInclude = {
     ],
     take: 4,
   },
-};
+} satisfies Prisma.ProductSelect;
 
 const publicProductWhere: Prisma.ProductWhereInput = {
   deletedAt: null,
@@ -162,7 +178,7 @@ const HOME_PAYLOAD_CACHE_TTL_MS = positiveIntegerEnv("STOREFRONT_HOME_CACHE_TTL_
 const homeOptionalReadCache = new Map<string, { expiresAt: number; value: unknown }>();
 const homePayloadCache = new Map<string, { expiresAt: number; value: unknown }>();
 
-type PublicProduct = Prisma.ProductGetPayload<{ include: typeof publicProductInclude }>;
+type PublicProduct = Prisma.ProductGetPayload<{ select: typeof publicProductSelect }>;
 type PublicSellerRecord = PublicStoreSellerRecord;
 
 type PublicReviewSummary = {
@@ -507,7 +523,7 @@ export class StorefrontService {
             ...publicProductWhere,
             sellerId,
           },
-          include: publicProductInclude,
+          select: publicProductSelect,
           orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }],
           take: 12,
         });
@@ -526,7 +542,7 @@ export class StorefrontService {
   }) {
     const products = await this.prisma.client.product.findMany({
       where: publicProductWhere,
-      include: publicProductInclude,
+      select: publicProductSelect,
       orderBy: input.orderBy,
       take: input.take * 3,
     });
@@ -564,7 +580,7 @@ export class StorefrontService {
         ...this.publicProductQueryWhere(query),
         id: { in: productIds },
       },
-      include: publicProductInclude,
+      select: publicProductSelect,
     });
     const productById = new Map(
       this.publicVisibleProducts(products).map((product) => [product.id, product]),
@@ -617,7 +633,7 @@ export class StorefrontService {
           },
         ],
       },
-      include: publicProductInclude,
+      select: publicProductSelect,
       orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }],
       take: input.candidateLimit ?? 24,
     });
@@ -643,7 +659,7 @@ export class StorefrontService {
   private async listBestSellerProducts(): Promise<PublicProduct[]> {
     const candidates = await this.prisma.client.product.findMany({
       where: publicProductWhere,
-      include: publicProductInclude,
+      select: publicProductSelect,
       orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }],
       take: this.bestSellerCandidateLimit,
     });
@@ -1174,7 +1190,7 @@ export class StorefrontService {
   }
 
   private allowDevAuth() {
-    return process.env.NODE_ENV !== "production" || process.env.INDIHUB_ALLOW_DEV_AUTH === "true";
+    return isDevAuthAllowed();
   }
 
   private withLiveProductCounts<
