@@ -13,16 +13,14 @@ import { AdminAuthService } from "../auth/admin-auth.service";
 import { ClerkAuthService } from "../auth/clerk-auth.service";
 import type { RequestUser } from "../auth/types/indihub-request";
 import { RoleCode, UserStatus } from "@indihub/database";
+import { createWebSocketGatewayOptions } from "../app/cors";
 import { isDevAuthAllowed } from "../common/security-helpers";
 import { PrismaService } from "../prisma/prisma.service";
 import { B2BService } from "./b2b.service";
 
 type B2BSocket = Socket & { data: { user?: RequestUser } };
 
-@WebSocketGateway({
-  namespace: "/b2b",
-  cors: { origin: true, credentials: true },
-})
+@WebSocketGateway(createWebSocketGatewayOptions("/b2b"))
 export class B2BGateway implements OnGatewayConnection, OnGatewayInit {
   @WebSocketServer()
   private server!: Server;

@@ -38,14 +38,27 @@ export class IndihubApiError extends Error {
   }
 }
 
+function devIdentityHeaders(auth: IndihubAuthHeaders | undefined, bearerToken: string | null | undefined) {
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PUBLIC_INDIHUB_ENABLE_LOCAL_AUTH !== "true"
+  ) {
+    return {};
+  }
+
+  return {
+    ...(auth?.platformUserId ? { "x-indihub-user-id": auth.platformUserId } : {}),
+    ...(auth?.clerkUserId && !bearerToken ? { "x-clerk-user-id": auth.clerkUserId } : {}),
+  };
+}
+
 export async function buildAuthHeaders(auth?: IndihubAuthHeaders, options: BearerTokenOptions = {}): Promise<Record<string, string>> {
   const bearerToken = await bearerTokenForRequest(auth, options);
   const authorizationToken = bearerToken === adminCookieSessionMarker ? undefined : bearerToken;
 
   return {
     ...(authorizationToken ? { Authorization: `Bearer ${authorizationToken}` } : {}),
-    ...(auth?.platformUserId ? { "x-indihub-user-id": auth.platformUserId } : {}),
-    ...(auth?.clerkUserId && !bearerToken ? { "x-clerk-user-id": auth.clerkUserId } : {})
+    ...devIdentityHeaders(auth, bearerToken),
   };
 }
 
@@ -180,8 +193,7 @@ async function request(path: string, init: RequestInit | undefined, auth: Indihu
     "Content-Type": "application/json",
     ...(authorizationToken ? { Authorization: `Bearer ${authorizationToken}` } : {}),
     ...(acceptsEncryptedResponse ? { "x-indihub-accept-encrypted-response": "A256GCM" } : {}),
-    ...(auth?.platformUserId ? { "x-indihub-user-id": auth.platformUserId } : {}),
-    ...(auth?.clerkUserId && !bearerToken ? { "x-clerk-user-id": auth.clerkUserId } : {})
+    ...devIdentityHeaders(auth, bearerToken),
   });
 
   if (init?.headers) {

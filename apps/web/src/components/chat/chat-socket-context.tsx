@@ -31,11 +31,19 @@ export function ChatSocketProvider({ children }: { children: React.ReactNode }) 
     // Connect to API server via environment variable
     const apiOrigin = process.env.NEXT_PUBLIC_API_URL || window.location.origin.replace(':3000', ':4000');
     
+    const allowDevAuthPayload =
+      process.env.NODE_ENV !== "production" ||
+      process.env.NEXT_PUBLIC_INDIHUB_ENABLE_LOCAL_AUTH === "true";
+
     const newSocket = io(`${apiOrigin}/chat`, {
       auth: {
         ...(auth.authHeaders.bearerToken ? { clerkToken: auth.authHeaders.bearerToken } : {}),
-        ...(auth.authHeaders.platformUserId ? { platformUserId: auth.authHeaders.platformUserId } : {}),
-        ...(auth.authHeaders.clerkUserId && !auth.authHeaders.bearerToken ? { clerkUserId: auth.authHeaders.clerkUserId } : {}),
+        ...(allowDevAuthPayload && auth.authHeaders.platformUserId
+          ? { platformUserId: auth.authHeaders.platformUserId }
+          : {}),
+        ...(allowDevAuthPayload && auth.authHeaders.clerkUserId && !auth.authHeaders.bearerToken
+          ? { clerkUserId: auth.authHeaders.clerkUserId }
+          : {}),
       },
       withCredentials: true,
       transports: ["websocket"],

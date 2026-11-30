@@ -1,6 +1,10 @@
+import type { IncomingMessage } from "node:http";
+
 const DEFAULT_CORS_ORIGINS = "https://1handindia.com,https://www.1handindia.com,https://api.1handindia.com";
+const DEFAULT_WS_MAX_HTTP_BUFFER_SIZE = 128 * 1024;
 
 type CorsOriginCallback = (error: Error | null, allow?: boolean) => void;
+type SocketAllowRequestCallback = (error: string | null | undefined, success: boolean) => void;
 
 export function createCorsOptions(env: NodeJS.ProcessEnv = process.env) {
   return {
@@ -17,6 +21,30 @@ export function createCorsOptions(env: NodeJS.ProcessEnv = process.env) {
       }
 
       callback(null, false);
+    },
+  };
+}
+
+/**
+ * Builds shared Socket.IO gateway options enforcing the HTTP origin whitelist and a 128 KB frame cap.
+ */
+export function createWebSocketGatewayOptions(
+  namespace: string,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  return {
+    namespace,
+    cors: createCorsOptions(env),
+    maxHttpBufferSize: DEFAULT_WS_MAX_HTTP_BUFFER_SIZE,
+    allowRequest(request: IncomingMessage, callback: SocketAllowRequestCallback) {
+      const originHeader = request.headers.origin;
+      const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader;
+      if (origin && !isCorsOriginAllowed(origin, env)) {
+        callback("Origin not allowed.", false);
+        return;
+      }
+
+      callback(null, true);
     },
   };
 }

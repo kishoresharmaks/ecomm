@@ -19,21 +19,21 @@
     "@indihub/shared-types": "workspace:*",
     "@indihub/ui": "workspace:*",
     "@indihub/validators": "workspace:*",
-    "@sentry/nextjs": "^10.57.0",
+    "@sentry/nextjs": "10.78.0",
     "@tanstack/react-query": "5.100.13",
     "exceljs": "^4.4.0",
-    "isomorphic-dompurify": "^3.18.0",
+    "isomorphic-dompurify": "^4.9.0",
     "leaflet": "^1.9.4",
     "lucide-react": "1.16.0",
-    "next": "16.2.12",
+    "next": "16.4.6",
     "next-intl": "^4.13.0",
-    "posthog-js": "^1.434.2",
+    "posthog-js": "^1.456.2",
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "react-hook-form": "7.76.0",
     "recharts": "^3.9.2",
-    "socket.io-client": "^4.8.1",
-    "zod": "4.4.3",
+    "socket.io-client": "^4.8.4",
+    "zod": "4.6.7",
     "zustand": "5.0.13"
   },
   "devDependencies": {
@@ -47,6 +47,6 @@
     "@types/recharts": "^2.0.1",
     "tailwindcss": "4.3.0",
     "typescript": "6.0.3",
-    "vitest": "4.1.7"
+    "vitest": "4.1.12"
   }
 }

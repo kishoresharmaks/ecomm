@@ -18,6 +18,6 @@
     "@indihub/eslint-config": "workspace:*",
     "@indihub/tsconfig": "workspace:*",
     "typescript": "6.0.3",
-    "vitest": "4.1.7"
+    "vitest": "4.1.12"
   }
 }

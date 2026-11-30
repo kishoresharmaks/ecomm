@@ -1,29 +1,30 @@
-import { Inject, OnModuleInit } from "@nestjs/common";
+import { Inject, Logger } from "@nestjs/common";
 import {
   ConnectedSocket,
   MessageBody,
   OnGatewayConnection,
+  OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
 } from "@nestjs/websockets";
 import type { Server, Socket } from "socket.io";
-import { RoleCode } from "@indihub/database";
+import { RoleCode, UserStatus } from "@indihub/database";
+import { createWebSocketGatewayOptions } from "../app/cors";
 import { AdminAuthService } from "../auth/admin-auth.service";
 import { ClerkAuthService } from "../auth/clerk-auth.service";
 import type { RequestUser } from "../auth/types/indihub-request";
+import { isDevAuthAllowed } from "../common/security-helpers";
 import { PrismaService } from "../prisma/prisma.service";
 import { ChatService } from "./chat.service";
 
 type ChatSocket = Socket & { data: { user?: RequestUser } };
 
-@WebSocketGateway({
-  namespace: "/chat",
-  cors: { origin: true, credentials: true },
-})
-export class ChatGateway implements OnGatewayConnection, OnModuleInit {
+@WebSocketGateway(createWebSocketGatewayOptions("/chat"))
+export class ChatGateway implements OnGatewayConnection, OnGatewayInit {
   @WebSocketServer()
   private server!: Server;
+  private readonly logger = new Logger(ChatGateway.name);
 
   constructor(
     @Inject(ChatService) private readonly chatService: ChatService,
@@ -32,7 +33,8 @@ export class ChatGateway implements OnGatewayConnection, OnModuleInit {
     @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
 
-  onModuleInit() {
+  afterInit(server: Server) {
+    this.server = server;
     this.chatService.setBroadcaster((event) => {
       this.server.to(roomName(event.conversationId)).emit(event.type, event);
     });
@@ -41,7 +43,10 @@ export class ChatGateway implements OnGatewayConnection, OnModuleInit {
   async handleConnection(client: ChatSocket) {
     try {
       client.data.user = await this.resolveUser(client);
-    } catch {
+    } catch (error) {
+      this.logger.warn(
+        `Chat socket rejected for client ${client.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
       client.disconnect(true);
     }
   }
@@ -108,11 +113,14 @@ export class ChatGateway implements OnGatewayConnection, OnModuleInit {
       return adminUser;
     }
 
-    const clerkToken = auth.clerkToken;
+    const clerkToken = auth.token ?? auth.clerkToken;
+    const allowDevAuth = isDevAuthAllowed();
     const clerkUserId = clerkToken
       ? await this.clerkAuthService.verifyAuthorizationHeader(`Bearer ${clerkToken}`)
-      : auth.clerkUserId;
-    const platformUserId = auth.platformUserId;
+      : allowDevAuth
+        ? auth.clerkUserId
+        : undefined;
+    const platformUserId = allowDevAuth ? auth.platformUserId : undefined;
     if (!clerkUserId && !platformUserId) {
       throw new Error("Socket auth required.");
     }
@@ -136,6 +144,9 @@ export class ChatGateway implements OnGatewayConnection, OnModuleInit {
     });
     if (!user) {
       throw new Error("Socket user not found.");
+    }
+    if (user.status === UserStatus.DISABLED) {
+      throw new Error("Socket user is disabled.");
     }
     return {
       id: user.id,

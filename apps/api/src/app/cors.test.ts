@@ -1,5 +1,6 @@
+import type { IncomingMessage } from "node:http";
 import { describe, expect, it } from "vitest";
-import { createCorsOptions, isCorsOriginAllowed, parseCorsOrigins } from "./cors";
+import { createCorsOptions, createWebSocketGatewayOptions, isCorsOriginAllowed, parseCorsOrigins } from "./cors";
 
 function checkOrigin(origin: string | undefined, env: NodeJS.ProcessEnv) {
   const options = createCorsOptions(env);
@@ -55,5 +56,33 @@ describe("createCorsOptions", () => {
   it("shares the same origin policy with cookie-authenticated admin requests", () => {
     expect(isCorsOriginAllowed("https://1handindia.com", { NODE_ENV: "production" })).toBe(true);
     expect(isCorsOriginAllowed("https://attacker.example", { NODE_ENV: "production" })).toBe(false);
+  });
+
+  it("enforces origin whitelist and buffer limits on WebSocket gateways", () => {
+    const options = createWebSocketGatewayOptions("/chat", {
+      API_CORS_ORIGINS: "https://1handindia.com",
+      NODE_ENV: "production",
+    });
+
+    expect(options.namespace).toBe("/chat");
+    expect(options.maxHttpBufferSize).toBe(128 * 1024);
+
+    let rejected: { err?: string | null | undefined; ok?: boolean | undefined } = {};
+    options.allowRequest({ headers: { origin: "https://attacker.example" } } as IncomingMessage, (err, ok) => {
+      rejected = { err, ok };
+    });
+    expect(rejected).toEqual({ err: "Origin not allowed.", ok: false });
+
+    let allowedWeb: { err?: string | null | undefined; ok?: boolean | undefined } = {};
+    options.allowRequest({ headers: { origin: "https://1handindia.com" } } as IncomingMessage, (err, ok) => {
+      allowedWeb = { err, ok };
+    });
+    expect(allowedWeb).toEqual({ err: null, ok: true });
+
+    let allowedNative: { err?: string | null | undefined; ok?: boolean | undefined } = {};
+    options.allowRequest({ headers: {} } as IncomingMessage, (err, ok) => {
+      allowedNative = { err, ok };
+    });
+    expect(allowedNative).toEqual({ err: null, ok: true });
   });
 });

@@ -46,6 +46,29 @@ describe("indihubFetch", () => {
     expect(new Headers((fetchMock.mock.calls[1]?.[1] as RequestInit).headers).get("x-clerk-user-id")).toBeNull();
   });
 
+  it("omits dev identity headers in production unless local auth is explicitly enabled", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    try {
+      await indihubFetch("/api/cart", undefined, {
+        platformUserId: "user_1",
+        clerkUserId: "clerk_1",
+      });
+
+      const headers = new Headers((fetchMock.mock.calls[0]?.[1] as RequestInit).headers);
+      expect(headers.get("x-indihub-user-id")).toBeNull();
+      expect(headers.get("x-clerk-user-id")).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("keeps raw Clerk token errors out of user-facing API failures", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(JSON.stringify({ message: "Clerk session token is expired. Sign out and sign in again." }), {
