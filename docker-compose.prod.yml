@@ -99,7 +99,8 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      WEB_HOST: "127.0.0.1"
+      WEB_HOST: "localhost"
+      NODE_OPTIONS: "--dns-result-order=ipv4first"
       PORT: "3005"
       INTERNAL_API_URL: "http://127.0.0.1:4001"
 
@@ -138,7 +139,8 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      WEB_HOST: "127.0.0.1"
+      WEB_HOST: "localhost"
+      NODE_OPTIONS: "--dns-result-order=ipv4first"
       PORT: "3006"
       INTERNAL_API_URL: "http://127.0.0.1:4002"
 

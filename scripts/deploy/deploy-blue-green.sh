@@ -220,25 +220,42 @@ else
 fi
 
 # 4. Boot standby slot (API first, wait healthy, then Web) and abort BEFORE Nginx swap on failure
+WEB_PUBLIC_HOST="${NEXT_PUBLIC_WEB_URL:-https://1handindia.com}"
+WEB_PUBLIC_HOST="${WEB_PUBLIC_HOST#http://}"
+WEB_PUBLIC_HOST="${WEB_PUBLIC_HOST#https://}"
+WEB_PUBLIC_HOST="${WEB_PUBLIC_HOST%%/*}"
+WEB_PUBLIC_HOST="${WEB_PUBLIC_HOST:-1handindia.com}"
+
 wait_for_service() {
   local container="$1"
   local url="$2"
   local label="$3"
+  local proxy_root_url="${4:-}"
   if [[ "$DRY_RUN" == "true" ]]; then
-    echo "[dry-run] Wait for $container health==healthy and HTTP 200 at $url (abort before Nginx swap if unhealthy)"
+    if [[ -n "$proxy_root_url" ]]; then
+      echo "[dry-run] Wait for $container health==healthy, HTTP 200 at $url, and HTTP 200 at $proxy_root_url (Host: $WEB_PUBLIC_HOST, X-Forwarded-Proto: https) (abort before Nginx swap if unhealthy)"
+    else
+      echo "[dry-run] Wait for $container health==healthy and HTTP 200 at $url (abort before Nginx swap if unhealthy)"
+    fi
     return 0
   fi
   local attempts=45
   for ((i=1; i<=attempts; i++)); do
     local health
     health="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container" 2>/dev/null || echo "missing")"
-    if [[ "$health" == "healthy" ]] && curl -fsS -m 3 "$url" >/dev/null 2>&1; then
-      echo "$label healthy & responding ($url)"
+    local status_primary
+    status_primary="$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$url" || echo "000")"
+    local status_proxy="200"
+    if [[ -n "$proxy_root_url" ]]; then
+      status_proxy="$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "Host: ${WEB_PUBLIC_HOST}" -H "X-Forwarded-Proto: https" "$proxy_root_url" || echo "000")"
+    fi
+    if [[ "$health" == "healthy" ]] && [[ "$status_primary" == "200" ]] && [[ "$status_proxy" == "200" ]]; then
+      echo "$label healthy & responding ($url -> $status_primary${proxy_root_url:+, $proxy_root_url -> $status_proxy})"
       return 0
     fi
     sleep 2
   done
-  echo "Timed out waiting for $label ($url)" >&2
+  echo "Timed out waiting for $label ($url${proxy_root_url:+, $proxy_root_url})" >&2
   "${COMPOSE_CMD[@]}" --profile "$TARGET_SLOT" logs --tail=50 "$label" || true
   return 1
 }
@@ -249,7 +266,7 @@ wait_for_service "indihub-api-$TARGET_SLOT" "http://127.0.0.1:${STANDBY_API_PORT
 
 echo "--- Step 5: Starting standby Web (web-$TARGET_SLOT) ---"
 run_cmd "${COMPOSE_CMD[@]}" --profile "$TARGET_SLOT" up -d --no-deps --force-recreate "web-$TARGET_SLOT"
-wait_for_service "indihub-web-$TARGET_SLOT" "http://127.0.0.1:${STANDBY_WEB_PORT}/robots.txt" "web-$TARGET_SLOT"
+wait_for_service "indihub-web-$TARGET_SLOT" "http://127.0.0.1:${STANDBY_WEB_PORT}/robots.txt" "web-$TARGET_SLOT" "http://127.0.0.1:${STANDBY_WEB_PORT}/"
 
 # 6. Timestamped backup + Nginx upstream swap + reload
 TS="$(date +%Y%m%d_%H%M%S)"

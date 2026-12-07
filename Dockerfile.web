@@ -117,7 +117,8 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
-ENV WEB_HOST=127.0.0.1
+ENV WEB_HOST=localhost
+ENV NODE_OPTIONS=--dns-result-order=ipv4first
 
 COPY --from=builder --chown=1001:1001 /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=builder --chown=1001:1001 /app/node_modules ./node_modules
@@ -132,6 +133,6 @@ USER 1001:1001
 EXPOSE 3000
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || '3000') + '/robots.txt').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD node -e "const http=require('node:http');const p=process.env.PORT||'3000';let h='1handindia.com';try{h=new URL(process.env.NEXT_PUBLIC_WEB_URL||'https://1handindia.com').host||h}catch{}const chk=(path,hdr)=>new Promise((res,rej)=>{const r=http.request({host:'127.0.0.1',port:p,path,method:'GET',headers:hdr,timeout:3500},(s)=>{s.resume();s.statusCode===200?res():rej(new Error(path+':'+s.statusCode))});r.on('timeout',()=>r.destroy(new Error('timeout')));r.on('error',rej);r.end()});Promise.all([chk('/robots.txt',{}),chk('/',{Host:h,'X-Forwarded-Proto':'https'})]).then(()=>process.exit(0)).catch(()=>process.exit(1))"
 
-CMD ["sh", "-c", "cd /app/apps/web && exec node node_modules/next/dist/bin/next start --port \"${PORT:-3000}\" --hostname \"${WEB_HOST:-127.0.0.1}\""]
+CMD ["sh", "-c", "cd /app/apps/web && exec node node_modules/next/dist/bin/next start --port \"${PORT:-3000}\" --hostname \"${WEB_HOST:-localhost}\""]

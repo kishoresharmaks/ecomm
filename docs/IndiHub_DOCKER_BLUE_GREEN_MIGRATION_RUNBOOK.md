@@ -66,7 +66,9 @@ Add these to `/var/www/indihub/.env.production` before building `web`:
 ```env
 # Host-only loopback binding inside network_mode: host
 API_HOST="127.0.0.1"
-WEB_HOST="127.0.0.1"
+# Next.js 16 + @clerk/nextjs matches internal middleware initURL against localhost;
+# Compose enforces NODE_OPTIONS="--dns-result-order=ipv4first" so it binds 127.0.0.1 IPv4 only.
+WEB_HOST="localhost"
 
 # Worker internal API route (Nginx 127.0.0.1:4099 forwards to active blue/green API slot)
 WORKER_INTERNAL_API_URL="http://127.0.0.1:4099"
@@ -180,9 +182,12 @@ docker exec indihub-api-blue sh -lc '
 docker exec indihub-api-blue node -e 'const u = new URL(process.env.DATABASE_URL); console.log("api-blue DATABASE_URL target:", u.hostname + ":" + (u.port || "5432") + u.pathname);'
 
 docker compose -f docker-compose.prod.yml --env-file .env.production --profile blue up -d --no-deps web-blue
-# Wait for healthy Web on 3005:
+# Wait for healthy Web on 3005 (both /robots.txt AND proxied storefront routes returning HTTP 200) and verify IPv4-only 127.0.0.1:3005 bind:
 curl -fsSL http://127.0.0.1:3005/robots.txt
+test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: 1handindia.com' -H 'X-Forwarded-Proto: https' http://127.0.0.1:3005/)" = "200"
+test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: 1handindia.com' -H 'X-Forwarded-Proto: https' http://127.0.0.1:3005/about)" = "200"
 curl -fsS -I -H "Host: 1handindia.com" -H "X-Forwarded-Proto: https" http://127.0.0.1:3005/ | head -n 10
+sudo ss -tlnp | grep -E ":(3005|4001)\b"   # Expect 127.0.0.1:3005 and 127.0.0.1:4001 only (not ::1, not 0.0.0.0)
 ```
 
 ### Step 6: Diff & Surgically Patch Live `/etc/nginx/sites-available/indihub.conf` (`3005`/`4001` + `127.0.0.1:4099`)

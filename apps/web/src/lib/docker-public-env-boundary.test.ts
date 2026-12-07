@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 const dockerfileWeb = readFileSync(new URL("../../../../Dockerfile.web", import.meta.url), "utf8");
 const dockerfileApi = readFileSync(new URL("../../../../Dockerfile.api", import.meta.url), "utf8");
 const dockerfileWorker = readFileSync(new URL("../../../../Dockerfile.worker", import.meta.url), "utf8");
+const deployScript = readFileSync(new URL("../../../../scripts/deploy/deploy-blue-green.sh", import.meta.url), "utf8");
 const compose = readFileSync(new URL("../../../../docker-compose.yml", import.meta.url), "utf8");
 const composeProd = readFileSync(new URL("../../../../docker-compose.prod.yml", import.meta.url), "utf8");
 const dockerignore = readFileSync(new URL("../../../../.dockerignore", import.meta.url), "utf8");
@@ -44,6 +45,10 @@ describe("Docker public web environment boundary", () => {
       expect(dockerfile).not.toContain("prisma migrate deploy");
     }
     expect(dockerfileWeb).toContain("/robots.txt");
+    expect(dockerfileWeb).toContain("X-Forwarded-Proto");
+    expect(dockerfileWeb).toContain("s.statusCode===200");
+    expect(dockerfileWeb).toContain("WEB_HOST=localhost");
+    expect(dockerfileWeb).toContain("NODE_OPTIONS=--dns-result-order=ipv4first");
     expect(dockerfileWeb).not.toContain("3002");
     expect(dockerfileApi).toContain("/api/health");
   });
@@ -52,6 +57,8 @@ describe("Docker public web environment boundary", () => {
     expect(composeProd).toContain('network_mode: "host"');
     expect(composeProd).toContain('user: "1001:1001"');
     expect(composeProd).toContain("restart: unless-stopped");
+    expect(composeProd).toContain('WEB_HOST: "localhost"');
+    expect(composeProd).toContain('NODE_OPTIONS: "--dns-result-order=ipv4first"');
     expect(composeProd).toContain('API_PORT: "4001"');
     expect(composeProd).toContain('PORT: "3005"');
     expect(composeProd).toContain('API_PORT: "4002"');
@@ -62,5 +69,7 @@ describe("Docker public web environment boundary", () => {
     expect(composeProd).toContain("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}");
     expect(composeProd).toContain("NEXT_DEPLOYMENT_ID: ${NEXT_DEPLOYMENT_ID:-}");
     expect(composeProd).toContain("network: ${DOCKER_BUILD_NETWORK:-default}");
+    expect(deployScript).toContain("X-Forwarded-Proto: https");
+    expect(deployScript).toContain('[[ "$status_primary" == "200" ]] && [[ "$status_proxy" == "200" ]]');
   });
 });
