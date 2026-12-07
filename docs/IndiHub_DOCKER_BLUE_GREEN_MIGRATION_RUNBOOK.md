@@ -88,9 +88,17 @@ NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="REPLACE_WITH_32_BYTE_BASE64_KEY"
 
 ### 4.1 Database Target & PM2 Parity Confirmation
 
-- On the VPS (`/var/www/indihub`), `.env` is a symlink to `.env.production` (`.env -> .env.production`), so live PM2 (`indihub-api`, `indihub-web`, `indihub-worker`) currently reads `.env.production`.
-- Inside `/var/www/indihub/.env.production`, `DATABASE_URL` points to `127.0.0.1:5432/indihub_staging` (`DATABASE_READ_URL` and `DATABASE_DIRECT_URL` are unset/empty).
+- On the VPS (`/var/www/indihub`), `.env` and `.env.production` both point `DATABASE_URL` to `127.0.0.1:5432/indihub_staging` (`DATABASE_READ_URL` and `DATABASE_DIRECT_URL` are unset/empty).
 - `docker-compose.prod.yml` loads `.env.production` via `env_file` (with `network_mode: "host"`) and never overrides `DATABASE_URL`. Docker `api-blue`, `api-green`, `web-blue`, `web-green`, and `worker` therefore connect to the **exact same `127.0.0.1:5432/indihub_staging` database** as PM2.
+
+### 4.2 Expected Auth & Middleware Behavior Change at Cutover (PM2 -> Docker)
+
+- **Under PM2 (`indihub-web` on `:3000`):** `ecosystem.config.js` launches `next start --port 3000` from `cwd: /var/www/indihub/apps/web` (no `.env*` file inside `apps/web/`, and `CLERK_SECRET_KEY` / `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` are empty in `/proc/<pid>/environ`). As a result, runtime `clerkConfigured` in `apps/web/src/proxy.ts` and `apps/web/src/app/(seller)/seller/layout.tsx` evaluates false on `:3000`: responses omit `x-clerk-auth-*` / `x-middleware-rewrite` headers, and unauthenticated `GET /seller/orders` returns `200` with the client-side Seller Hub shell (guarded in the browser using build-inlined `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`).
+- **Under Docker (`web-blue` on `:3005` / `web-green` on `:3006`):** Compose injects `.env.production` via `env_file`, so both `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` are populated at runtime (`clerkConfigured = true`). At cutover, Nginx routing traffic to Docker introduces an **intentional server-side auth & middleware behavior change**:
+  - `apps/web/src/proxy.ts` runs `clerkMiddleware` on matched requests (`x-clerk-auth-status` / `x-clerk-auth-reason` / `x-middleware-rewrite` headers are emitted).
+  - `SellerRouteLayout` evaluates `await auth()` server-side on protected seller routes (such as `/seller/orders`) and returns HTTP `307` → `/seller/sign-in?redirect_url=...` when unauthenticated (public routes `/seller`, `/seller/sign-in`, `/seller/sign-up`, `/seller/choose-plan`, and impersonation cookie sessions remain accessible).
+  - `/admin` and `/account` keep `200` SSR shells guarded client-side by `AdminPortalShell` and `AccountShell`/`CustomerAuthNotice` plus backend API auth.
+- **Mandatory Rollback Trigger:** Because server-side Clerk enforcement turns on for the first time at Nginx cutover, **any sign-in loop or unexpected redirect on a logged-in route** (customer account/orders, seller `/seller/orders`, or admin) after Nginx reload is an immediate stop-and-rollback trigger — **roll back Nginx at once** using Section 9 (`A-1`).
 
 ---
 
@@ -320,7 +328,17 @@ curl -fsS -I https://1handindia.com/ | head -n 10
 curl -fsSL http://127.0.0.1:4099/api/health
 ```
 
-### Step 7: Drain PM2 Connections, Single-Worker Handoff & Start 24h Soak
+#### Immediate Post-Reload Logged-In Auth Smoke Test (Gate Before Step 7 Worker Handoff)
+
+Run this **immediately after Nginx reload and before stopping `indihub-worker`** so the intentional Clerk runtime activation (Section 4.2) is proven safe on live sessions:
+
+1. **Customer (logged in):** Sign in via `https://1handindia.com/sign-in`, open `https://1handindia.com/account` and `https://1handindia.com/account/orders`, then hard-reload — confirm authenticated account/orders state renders cleanly with zero redirect loop back to `/sign-in`.
+2. **Seller `/seller/orders` (logged in):** Verify unauthenticated `/seller/orders` returns `307` → `/seller/sign-in?redirect_url=%2Fseller%2Forders`, then sign in as a seller, navigate to `https://1handindia.com/seller/orders`, and hard-reload — confirm HTTP `200` orders view renders with zero redirect back to `/seller/sign-in` and zero sign-in loop.
+3. **Admin login:** Sign in at `https://1handindia.com/admin/login` (`POST /api/admin/auth/login`), navigate to `/admin` and `/admin/settings/general`, and hard-reload — confirm the dashboard remains authenticated with zero unexpected redirect to `/admin/login`.
+
+> **Rollback Trigger Gate:** If **any sign-in loop or unexpected redirect** occurs on a logged-in customer, seller (`/seller/orders`), or admin route, **STOP — do NOT proceed to Step 7 worker handoff — roll back Nginx at once** via Section 9 (`A-1` step 1).
+
+### Step 7: Drain PM2 Connections, Single-Worker Handoff & Start 24h Soak (Run Only After Step 6 Auth Smoke Tests Pass)
 ```bash
 sleep 20
 
@@ -339,9 +357,10 @@ pm2 list
 
 Verify all five checks against live `https://1handindia.com` / `https://api.1handindia.com` (and Docker worker logs):
 
-1. **Login (Storefront + Admin):**
-   - Customer sign-in via Clerk (`/sign-in`) completes cleanly and loads authenticated account/profile state.
-   - Standalone Admin login (`/admin/login`) authenticates (`POST /api/admin/auth/login`) and loads the admin dashboard without console/network errors.
+1. **Login (Storefront + Seller + Admin):**
+   - Customer sign-in via Clerk (`https://1handindia.com/sign-in`) completes cleanly and loads `/account` and `/account/orders` without sign-in loops or unexpected redirects.
+   - Seller sign-in completes cleanly and loads `https://1handindia.com/seller/orders` (including hard reload) without looping back to `/seller/sign-in` or unexpected redirects.
+   - Standalone Admin login (`https://1handindia.com/admin/login`) authenticates (`POST /api/admin/auth/login`) and loads `/admin` without unexpected redirects, console errors, or network errors.
 2. **Product Page & Static Assets:**
    - Open a live product detail page (`/products/<slug>`) in a fresh browser tab + hard reload: verify HTTP `200`, product images render cleanly, zero `404` responses under `/_next/static/`, and `curl -fsS -I` on a static chunk returns `Cache-Control: public, max-age=31536000, immutable`.
 3. **Order Flow:**
@@ -415,7 +434,9 @@ curl -fsS -I https://1handindia.com/ | head -n 10
 
 ### A-1. Instant Rollback During 24h Soak Period (PM2 `indihub-web`/`indihub-api` Still Idle on `3000`/`4000`)
 
-Because `indihub-web` (`3000`) and `indihub-api` (`4000`) remain live in PM2 during the 24-hour soak, rolling back requires only restoring Nginx, handing back the single worker instance, and stopping the Docker containers:
+**Trigger immediately** on any outage, elevated 5xx rate, static chunk/Server Action error, or **any sign-in loop or unexpected redirect on a logged-in route** (customer, seller `/seller/orders`, or admin) after Nginx cutover.
+
+Because `indihub-web` (`3000`) and `indihub-api` (`4000`) remain live in PM2 during the 24-hour soak, rolling back requires only restoring Nginx, handing back the single worker instance (if Step 7 ran), and stopping the Docker containers:
 
 ```bash
 # 1. Restore pre-migration Nginx config and reload (routes public traffic back to PM2 3000/4000)
