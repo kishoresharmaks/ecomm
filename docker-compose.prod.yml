@@ -1,0 +1,155 @@
+name: 1handindia-prod
+
+secrets:
+  next_server_actions_encryption_key:
+    environment: NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
+
+x-common: &common-config
+  network_mode: "host"
+  user: "1001:1001"
+  restart: unless-stopped
+  env_file:
+    - path: .env.production
+      required: false
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+x-storage-volumes: &storage-volumes
+  - ${INDIHUB_STORAGE_DIR:-./storage}:/app/storage
+  - ${INDIHUB_API_STORAGE_DIR:-./apps/api/storage}:/app/apps/api/storage
+
+# Public client configuration passed at image build time (no secrets).
+x-web-build-args: &web-build-args
+  NEXT_DEPLOYMENT_ID: ${NEXT_DEPLOYMENT_ID:-}
+  NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-1HandIndia}
+  NEXT_PUBLIC_APP_ENV: ${NEXT_PUBLIC_APP_ENV:-production}
+  NEXT_PUBLIC_WEB_URL: ${NEXT_PUBLIC_WEB_URL:-https://1handindia.com}
+  NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.1handindia.com}
+  NEXT_PUBLIC_API_TIMEOUT_MS: ${NEXT_PUBLIC_API_TIMEOUT_MS:-30000}
+  NEXT_PUBLIC_B2B_ORDER_TO_CASH_V2_ENABLED: ${NEXT_PUBLIC_B2B_ORDER_TO_CASH_V2_ENABLED:-false}
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
+  NEXT_PUBLIC_CLERK_FRONTEND_API: ${NEXT_PUBLIC_CLERK_FRONTEND_API:-}
+  NEXT_PUBLIC_INDIHUB_ENABLE_LOCAL_AUTH: ${NEXT_PUBLIC_INDIHUB_ENABLE_LOCAL_AUTH:-false}
+  NEXT_PUBLIC_INDIHUB_DEV_ADMIN_USER_ID: ${NEXT_PUBLIC_INDIHUB_DEV_ADMIN_USER_ID:-}
+  NEXT_PUBLIC_INDIHUB_DEV_CUSTOMER_USER_ID: ${NEXT_PUBLIC_INDIHUB_DEV_CUSTOMER_USER_ID:-}
+  NEXT_PUBLIC_INDIHUB_DEV_SELLER_USER_ID: ${NEXT_PUBLIC_INDIHUB_DEV_SELLER_USER_ID:-}
+  NEXT_PUBLIC_INDIHUB_DEV_BUSINESS_BUYER_USER_ID: ${NEXT_PUBLIC_INDIHUB_DEV_BUSINESS_BUYER_USER_ID:-}
+  NEXT_PUBLIC_INDIHUB_DEV_DELIVERY_PARTNER_USER_ID: ${NEXT_PUBLIC_INDIHUB_DEV_DELIVERY_PARTNER_USER_ID:-}
+  NEXT_PUBLIC_MAP_PROVIDER: ${NEXT_PUBLIC_MAP_PROVIDER:-OSM_LEAFLET}
+  NEXT_PUBLIC_MAP_TILE_URL: ${NEXT_PUBLIC_MAP_TILE_URL:-}
+  NEXT_PUBLIC_MAP_ATTRIBUTION: ${NEXT_PUBLIC_MAP_ATTRIBUTION:-}
+  NEXT_PUBLIC_MAPBOX_TOKEN: ${NEXT_PUBLIC_MAPBOX_TOKEN:-}
+  NEXT_PUBLIC_IMAGE_REMOTE_ORIGINS: ${NEXT_PUBLIC_IMAGE_REMOTE_ORIGINS:-}
+  NEXT_PUBLIC_ENABLE_SENTRY: ${NEXT_PUBLIC_ENABLE_SENTRY:-false}
+  NEXT_PUBLIC_ENABLE_SENTRY_EXAMPLE: ${NEXT_PUBLIC_ENABLE_SENTRY_EXAMPLE:-false}
+  NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+  NEXT_PUBLIC_POSTHOG_KEY: ${NEXT_PUBLIC_POSTHOG_KEY:-}
+  NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: ${NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN:-}
+  NEXT_PUBLIC_POSTHOG_HOST: ${NEXT_PUBLIC_POSTHOG_HOST:-https://t.1handindia.com}
+  NEXT_PUBLIC_POSTHOG_UI_HOST: ${NEXT_PUBLIC_POSTHOG_UI_HOST:-https://us.posthog.com}
+  NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-}
+  NEXT_PUBLIC_GTM_ID: ${NEXT_PUBLIC_GTM_ID:-}
+  NEXT_PUBLIC_GOOGLE_ADS_ID: ${NEXT_PUBLIC_GOOGLE_ADS_ID:-}
+  NEXT_PUBLIC_GOOGLE_SEARCH_CONSOLE_ID: ${NEXT_PUBLIC_GOOGLE_SEARCH_CONSOLE_ID:-}
+  NEXT_PUBLIC_CLOUDFLARE_BEACON_TOKEN: ${NEXT_PUBLIC_CLOUDFLARE_BEACON_TOKEN:-}
+  NEXT_PUBLIC_CSP_AWS_S3_ORIGINS: ${NEXT_PUBLIC_CSP_AWS_S3_ORIGINS:-}
+  NEXT_PUBLIC_CSP_CONNECT_SRC: ${NEXT_PUBLIC_CSP_CONNECT_SRC:-}
+  NEXT_PUBLIC_CSP_IMG_SRC: ${NEXT_PUBLIC_CSP_IMG_SRC:-}
+  NEXT_PUBLIC_CSP_STYLE_SRC: ${NEXT_PUBLIC_CSP_STYLE_SRC:-}
+  NEXT_PUBLIC_CSP_FONT_SRC: ${NEXT_PUBLIC_CSP_FONT_SRC:-}
+  NEXT_PUBLIC_CSP_FRAME_SRC: ${NEXT_PUBLIC_CSP_FRAME_SRC:-}
+  NEXT_PUBLIC_CSP_FRAME_ANCESTORS: ${NEXT_PUBLIC_CSP_FRAME_ANCESTORS:-}
+
+services:
+  # --- Slot A: Blue (Web 3005, API 4001) ---
+  api-blue:
+    <<: *common-config
+    profiles: ["blue"]
+    container_name: indihub-api-blue
+    image: ${INDIHUB_IMAGE_REGISTRY:-}indihub-api:${INDIHUB_BLUE_TAG:-blue}
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    mem_limit: 2048m
+    volumes: *storage-volumes
+    environment:
+      NODE_ENV: production
+      API_HOST: "127.0.0.1"
+      API_PORT: "4001"
+
+  web-blue:
+    <<: *common-config
+    profiles: ["blue"]
+    container_name: indihub-web-blue
+    image: ${INDIHUB_IMAGE_REGISTRY:-}indihub-web:${INDIHUB_BLUE_TAG:-blue}
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args: *web-build-args
+      secrets:
+        - next_server_actions_encryption_key
+    mem_limit: 2048m
+    depends_on:
+      api-blue:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      WEB_HOST: "127.0.0.1"
+      PORT: "3005"
+      INTERNAL_API_URL: "http://127.0.0.1:4001"
+
+  # --- Slot B: Green (Web 3006, API 4002) ---
+  api-green:
+    <<: *common-config
+    profiles: ["green"]
+    container_name: indihub-api-green
+    image: ${INDIHUB_IMAGE_REGISTRY:-}indihub-api:${INDIHUB_GREEN_TAG:-green}
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    mem_limit: 2048m
+    volumes: *storage-volumes
+    environment:
+      NODE_ENV: production
+      API_HOST: "127.0.0.1"
+      API_PORT: "4002"
+
+  web-green:
+    <<: *common-config
+    profiles: ["green"]
+    container_name: indihub-web-green
+    image: ${INDIHUB_IMAGE_REGISTRY:-}indihub-web:${INDIHUB_GREEN_TAG:-green}
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args: *web-build-args
+      secrets:
+        - next_server_actions_encryption_key
+    mem_limit: 2048m
+    depends_on:
+      api-green:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      WEB_HOST: "127.0.0.1"
+      PORT: "3006"
+      INTERNAL_API_URL: "http://127.0.0.1:4002"
+
+  # --- Single Background Worker (never run multiple instances concurrently) ---
+  worker:
+    <<: *common-config
+    profiles: ["worker"]
+    container_name: indihub-worker
+    image: ${INDIHUB_IMAGE_REGISTRY:-}indihub-worker:${INDIHUB_WORKER_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    mem_limit: 1536m
+    volumes: *storage-volumes
+    environment:
+      NODE_ENV: production
+      WORKER_KEEP_ALIVE: "true"
+      INTERNAL_API_URL: ${WORKER_INTERNAL_API_URL:-http://127.0.0.1:4099}

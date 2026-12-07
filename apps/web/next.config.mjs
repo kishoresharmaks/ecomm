@@ -33,6 +33,7 @@ const imageRemotePatterns = buildImageRemotePatterns();
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   outputFileTracingRoot,
+  ...(process.env.NEXT_DEPLOYMENT_ID?.trim() ? { deploymentId: process.env.NEXT_DEPLOYMENT_ID.trim() } : {}),
   allowedDevOrigins,
   poweredByHeader: false,
   compress: true,
