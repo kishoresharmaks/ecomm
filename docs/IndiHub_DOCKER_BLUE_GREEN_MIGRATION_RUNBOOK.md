@@ -59,7 +59,7 @@ All polling/scheduled tasks live in `apps/worker` (`search-index`, `razorpay-res
 
 ---
 
-## 4. Required `.env.production` Additions Before Phase C
+## 4. Required `.env.production` Additions & Database Parity Before Phase C
 
 Add these to `/var/www/indihub/.env.production` before building `web`:
 
@@ -80,6 +80,12 @@ NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="REPLACE_WITH_32_BYTE_BASE64_KEY"
 # scripts/deploy/deploy-blue-green.sh sets NEXT_DEPLOYMENT_ID="<git-sha>-<slot>" per build
 # so Blue and Green always have distinct git-SHA deployment IDs.
 ```
+
+### 4.1 Database Target & PM2 Parity Confirmation
+
+- On the VPS (`/var/www/indihub`), `.env` is a symlink to `.env.production` (`.env -> .env.production`), so live PM2 (`indihub-api`, `indihub-web`, `indihub-worker`) currently reads `.env.production`.
+- Inside `/var/www/indihub/.env.production`, `DATABASE_URL` points to `127.0.0.1:5432/indihub_staging` (`DATABASE_READ_URL` and `DATABASE_DIRECT_URL` are unset/empty).
+- `docker-compose.prod.yml` loads `.env.production` via `env_file` (with `network_mode: "host"`) and never overrides `DATABASE_URL`. Docker `api-blue`, `api-green`, `web-blue`, `web-green`, and `worker` therefore connect to the **exact same `127.0.0.1:5432/indihub_staging` database** as PM2.
 
 ---
 
@@ -116,10 +122,12 @@ cd /var/www/indihub
 git pull origin main
 ```
 
-### Step 2: Explicit Prisma Migration Step (Only If Needed — Never Inside Container `CMD`)
+### Step 2: Confirm DB Target Parity & Explicit Prisma Migration Check (Never Inside Container `CMD`)
 ```bash
 cd /var/www/indihub
+readlink -f .env
 set -a && source .env.production && set +a
+node -e 'const u = new URL(process.env.DATABASE_URL); console.log("PM2 / .env.production DB target:", u.hostname + ":" + (u.port || "5432") + u.pathname);'
 npx prisma migrate status --schema prisma/schema.prisma
 # Run ONLY when you explicitly intend to apply pending migrations:
 # npx prisma migrate deploy --schema prisma/schema.prisma
@@ -145,11 +153,24 @@ nice -n 10 ionice -c2 -n7 docker compose -f docker-compose.prod.yml --env-file .
 bash scripts/deploy/sync-static-cache.sh --from-image indihub-web:blue
 ```
 
-### Step 5: Boot & Healthcheck Slot A (`blue`) Alongside Live PM2
+### Step 5: Boot & Healthcheck Slot A (`blue`) + Storage & DB Parity Checks Alongside Live PM2
 ```bash
 docker compose -f docker-compose.prod.yml --env-file .env.production --profile blue up -d --no-deps api-blue
 # Wait for healthy API on 4001:
 curl -fsSL http://127.0.0.1:4001/api/health
+
+# Verify uid 1001 can read/write all mounted storage directories inside indihub-api-blue:
+docker exec indihub-api-blue sh -lc '
+  id &&
+  ls -ld /app/storage /app/storage/private /app/apps/api/storage &&
+  for d in /app/storage /app/storage/private /app/apps/api/storage; do
+    f="$d/.rw-probe-$$"
+    printf "rw-ok\n" > "$f" && grep -qx "rw-ok" "$f" && rm -f "$f" && echo "PASS rw uid=1001: $d"
+  done
+'
+
+# Confirm Docker api-blue points to the exact same DATABASE_URL target as PM2 (no secret printed):
+docker exec indihub-api-blue node -e 'const u = new URL(process.env.DATABASE_URL); console.log("api-blue DATABASE_URL target:", u.hostname + ":" + (u.port || "5432") + u.pathname);'
 
 docker compose -f docker-compose.prod.yml --env-file .env.production --profile blue up -d --no-deps web-blue
 # Wait for healthy Web on 3005:
@@ -157,17 +178,137 @@ curl -fsSL http://127.0.0.1:3005/robots.txt
 curl -fsS -I -H "Host: 1handindia.com" -H "X-Forwarded-Proto: https" http://127.0.0.1:3005/ | head -n 10
 ```
 
-### Step 6: Switch Nginx to Blue/Green Template (`3005`/`4001` + `127.0.0.1:4099`) & Reload
+### Step 6: Diff & Surgically Patch Live `/etc/nginx/sites-available/indihub.conf` (`3005`/`4001` + `127.0.0.1:4099`)
+
+Do **not** overwrite `/etc/nginx/sites-available/indihub.conf` blindly with `cp`. First inspect the exact diff between live Nginx config and [deploy/nginx/indihub-blue-green.conf](../deploy/nginx/indihub-blue-green.conf):
+
+| Section | Live `/etc/nginx/sites-available/indihub.conf` vs `deploy/nginx/indihub-blue-green.conf` |
+| :--- | :--- |
+| **SSL / Certbot** | **Identical** (`listen [::]:443 ssl ipv6only=on;`, `listen 443 ssl;`, `1handindia.com-0001` & `api.1handindia.com` Certbot certs, `options-ssl-nginx.conf`, `ssl-dhparams.pem`, port `80` `301` redirect blocks). |
+| **Real-IP / Proxy Headers** | **Identical** on public `location /` blocks (`Upgrade`, `Connection "upgrade"`, `Host $host`, `X-Real-IP $remote_addr`, `X-Forwarded-For $proxy_add_x_forwarded_for`, `X-Forwarded-Proto $scheme`). Repo adds `proxy_set_header Connection "";` in `@nextjs_static` for upstream `keepalive 64`, plus internal headers on `127.0.0.1:4099` (`Host api.1handindia.com`, `X-Real-IP 127.0.0.1`, `X-Forwarded-For 127.0.0.1`, `X-Forwarded-Proto https`). |
+| **Rate Limits** | **Identical** (none defined in vhost file; enforced at Cloudflare WAF + `apps/api` `RequestRateLimiter`). |
+| **Headers / Timeouts / Buffers** | **Identical** (`client_max_body_size` `20m`/`50m`, `proxy_buffer_size 16k`, `proxy_buffers 8 16k`, `proxy_busy_buffers_size 32k`, `proxy_read_timeout 120s`, `access_log`/`error_log`, and all 5 `add_header` security/cache directives on `/_next/static/`). |
+| **Static Cache (`/_next/static/`)** | `location ^~ /_next/static/` is **identical** (`alias /var/www/indihub/shared/static_cache/_next/static/;`, `expires 365d`, immutable `Cache-Control`, `try_files $uri @nextjs_static`). Repo adds `proxy_set_header Connection "";` in `@nextjs_static` and points `proxy_pass` to `indihub_web_upstream`. |
+| **Upstreams & `4099` Loopback** | **Only functional change:** adds `upstream indihub_web_upstream` (`127.0.0.1:3005; keepalive 64;`), `upstream indihub_api_upstream` (`127.0.0.1:4001; keepalive 64;`), `server { listen 127.0.0.1:4099; ... }`, and updates `proxy_pass` from `127.0.0.1:3000`/`4000` to `http://indihub_web_upstream` / `http://indihub_api_upstream`. |
+
 ```bash
-sudo cp /var/www/indihub/deploy/nginx/indihub-blue-green.conf /etc/nginx/sites-available/indihub.conf
+# 1. Inspect full diff between live Nginx vhost and repo template before editing
+diff -u /etc/nginx/sites-available/indihub.conf /var/www/indihub/deploy/nginx/indihub-blue-green.conf || true
+
+# 2. Surgically apply ONLY the upstream blocks, 127.0.0.1:4099 server block, static-cache keepalive/fallback, and proxy_pass upstreams
+sudo python3 - <<'PY'
+from pathlib import Path
+
+conf_path = Path("/etc/nginx/sites-available/indihub.conf")
+text = conf_path.read_text(encoding="utf-8")
+
+upstreams_and_worker_proxy = """upstream indihub_web_upstream {
+    server 127.0.0.1:3005;
+    keepalive 64;
+}
+
+upstream indihub_api_upstream {
+    server 127.0.0.1:4001;
+    keepalive 64;
+}
+
+# Localhost-only API gateway for indihub-worker so internal maintenance polls
+# always reach the active Blue/Green API slot without crossing Cloudflare/WAF.
+server {
+    listen 127.0.0.1:4099;
+    server_name localhost;
+
+    client_max_body_size 50m;
+
+    location / {
+        proxy_http_version 1.1;
+        proxy_set_header Host api.1handindia.com;
+        proxy_set_header X-Real-IP 127.0.0.1;
+        proxy_set_header X-Forwarded-For 127.0.0.1;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 120s;
+        proxy_pass http://indihub_api_upstream;
+    }
+}
+
+"""
+
+if "upstream indihub_web_upstream" not in text:
+    anchor = "# 1. Frontend Web Storefront"
+    if anchor in text:
+        text = text.replace(anchor, upstreams_and_worker_proxy + anchor, 1)
+    else:
+        text = upstreams_and_worker_proxy + text
+
+if "location ^~ /_next/static/" not in text:
+    static_block = """    location ^~ /_next/static/ {
+        alias /var/www/indihub/shared/static_cache/_next/static/;
+        expires 365d;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+        access_log off;
+        try_files $uri @nextjs_static;
+    }
+
+    location @nextjs_static {
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_pass http://indihub_web_upstream;
+    }
+
+"""
+    target = "    location / {\n        proxy_http_version 1.1;"
+    if target not in text:
+        raise SystemExit("Could not locate storefront location / anchor to insert static cache block")
+    text = text.replace(target, static_block + target, 1)
+elif 'proxy_set_header Connection "";' not in text and "location @nextjs_static {\n        proxy_http_version 1.1;" in text:
+    text = text.replace(
+        "location @nextjs_static {\n        proxy_http_version 1.1;",
+        'location @nextjs_static {\n        proxy_http_version 1.1;\n        proxy_set_header Connection "";',
+        1,
+    )
+
+text = text.replace("proxy_pass http://127.0.0.1:3000;", "proxy_pass http://indihub_web_upstream;")
+text = text.replace("proxy_pass http://127.0.0.1:4000;", "proxy_pass http://indihub_api_upstream;")
+
+for required in (
+    "upstream indihub_web_upstream",
+    "upstream indihub_api_upstream",
+    "listen 127.0.0.1:4099;",
+    "location ^~ /_next/static/",
+    "proxy_pass http://indihub_web_upstream;",
+    "proxy_pass http://indihub_api_upstream;",
+):
+    if required not in text:
+        raise SystemExit(f"Verification failed, missing required directive: {required}")
+
+for forbidden in ("127.0.0.1:3000", "127.0.0.1:4000"):
+    if forbidden in text:
+        raise SystemExit(f"Verification failed, legacy PM2 upstream still present: {forbidden}")
+
+conf_path.write_text(text, encoding="utf-8")
+print("Updated /etc/nginx/sites-available/indihub.conf surgically.")
+PY
+
+# 3. Verify exact delta against latest pre-edit backup, test syntax, and reload without dropping connections
+LATEST_NGINX_BAK="$(ls -t /home/indihub/backups/pre-docker-*/indihub.conf.bak | head -n 1)"
+diff -u "$LATEST_NGINX_BAK" /etc/nginx/sites-available/indihub.conf || true
 sudo nginx -t && sudo systemctl reload nginx
 
-# Verify live public routes immediately:
+# 4. Verify live public routes + internal worker gateway immediately:
 curl -fsSL https://api.1handindia.com/api/health
 curl -fsS -I https://1handindia.com/ | head -n 10
+curl -fsSL http://127.0.0.1:4099/api/health
 ```
 
-### Step 7: Drain PM2 Connections, Single-Worker Handoff & Clean PM2 Removal
+### Step 7: Drain PM2 Connections, Single-Worker Handoff & Start 24h Soak
 ```bash
 sleep 20
 
@@ -176,8 +317,37 @@ pm2 stop indihub-worker
 docker compose -f docker-compose.prod.yml --env-file .env.production --profile worker up -d --no-deps worker
 docker compose -f docker-compose.prod.yml --env-file .env.production logs --tail=30 worker
 
-# Remove ONLY the 3 1HandIndia PM2 processes and persist dump.pm2 (all sibling sites remain untouched)
-pm2 delete indihub-web indihub-api indihub-worker
+# Delete ONLY indihub-worker from PM2 now; keep indihub-web (3000) and indihub-api (4000) idle for a 24h soak
+pm2 delete indihub-worker
+pm2 save
+pm2 list
+```
+
+### Step 8: Post-Cutover Smoke-Test Checklist (Complete Before Ending Cutover Window)
+
+Verify all five checks against live `https://1handindia.com` / `https://api.1handindia.com` (and Docker worker logs):
+
+1. **Login (Storefront + Admin):**
+   - Customer sign-in via Clerk (`/sign-in`) completes cleanly and loads authenticated account/profile state.
+   - Standalone Admin login (`/admin/login`) authenticates (`POST /api/admin/auth/login`) and loads the admin dashboard without console/network errors.
+2. **Product Page & Static Assets:**
+   - Open a live product detail page (`/products/<slug>`) in a fresh browser tab + hard reload: verify HTTP `200`, product images render cleanly, zero `404` responses under `/_next/static/`, and `curl -fsS -I` on a static chunk returns `Cache-Control: public, max-age=31536000, immutable`.
+3. **Order Flow:**
+   - Add a product to cart -> open checkout -> confirm delivery options / server pricing quote -> place a test order (COD or Razorpay checkout initialization) -> verify order renders in Customer Orders and Seller Hub without `NEXT_DEPLOYMENT_ID` or Server Action errors.
+4. **Image / File Upload:**
+   - Upload a product image or private seller/order document via UI -> confirm `200`/`201` upload response, file appears on host `/var/www/indihub/storage` (or `apps/api/storage`), and authenticated preview/download works cleanly.
+5. **Worker Processing (Heartbeat + Real Job):**
+   - Verify container logs (`docker compose -f docker-compose.prod.yml --env-file .env.production logs --since 5m worker`) show:
+     - Boot & keep-alive heartbeat: `"1HandIndia worker scaffold ready"` and `"1HandIndia worker heartbeat"` (every 30s).
+     - Internal API gateway connectivity: zero `ECONNREFUSED` errors, and `sudo grep '/api/internal/' /var/log/nginx/indihub-api-access.log` (or `docker compose ... logs --since 5m api-blue`) confirms periodic loopback polls (such as `POST /api/internal/payments/expire-razorpay-reservations` every 60s via `127.0.0.1:4099`).
+     - At least **one real background job processed**: e.g. save/update a staging product so `worker` logs `"PostgreSQL search index jobs processed"` (polled every 5s), or trigger a transactional email / report export and confirm completion in worker logs (`"Email notification job completed"` / report export completion).
+
+### Step 9: Post-24h Soak PM2 Cleanup (After 24h Clean Production Traffic)
+
+Once `blue` (`3005`/`4001`) + `worker` have served clean traffic for 24 hours with zero rollback needed, remove the two remaining idle PM2 processes (all sibling sites remain untouched):
+
+```bash
+pm2 delete indihub-web indihub-api
 pm2 save
 pm2 list
 ```
@@ -216,7 +386,7 @@ EOF
 sudo systemctl daemon-reload
 ```
 
-**Planned Maintenance Reboot Test (Verify Once Before Launch):**
+**Planned Maintenance Reboot Test (Run After Step 9 Post-24h Soak PM2 Cleanup):**
 ```bash
 sudo reboot
 # After SSH reconnects:
@@ -231,17 +401,41 @@ curl -fsS -I https://1handindia.com/ | head -n 10
 
 ## 9. Rollback Procedures
 
-### A. Instant Rollback From Docker Back to PM2 (`3000`/`4000`)
+### A-1. Instant Rollback During 24h Soak Period (PM2 `indihub-web`/`indihub-api` Still Idle on `3000`/`4000`)
+
+Because `indihub-web` (`3000`) and `indihub-api` (`4000`) remain live in PM2 during the 24-hour soak, rolling back requires only restoring Nginx, handing back the single worker instance, and stopping the Docker containers:
+
+```bash
+# 1. Restore pre-migration Nginx config and reload (routes public traffic back to PM2 3000/4000)
+sudo cp /home/indihub/backups/pre-docker-<TIMESTAMP>/indihub.conf.bak /etc/nginx/sites-available/indihub.conf
+sudo nginx -t && sudo systemctl reload nginx
+
+# 2. Drain in-flight requests on Docker blue, then strict single-worker handback to PM2
+sleep 20
+cd /var/www/indihub
+docker compose -f docker-compose.prod.yml --env-file .env.production --profile worker stop worker || true
+pm2 start /var/www/indihub/ecosystem.config.js --only indihub-worker --env production
+pm2 save
+pm2 list
+
+# 3. Verify live PM2 routes, then stop Docker blue/green web & api containers
+curl -fsSL https://api.1handindia.com/api/health
+curl -fsS -I https://1handindia.com/ | head -n 10
+docker compose -f docker-compose.prod.yml --env-file .env.production --profile blue --profile green down
+```
+
+### A-2. Full Rollback After 24h Soak Period (PM2 Processes Already Deleted)
 ```bash
 # 1. Restore pre-migration Nginx config and reload
 sudo cp /home/indihub/backups/pre-docker-<TIMESTAMP>/indihub.conf.bak /etc/nginx/sites-available/indihub.conf
 sudo nginx -t && sudo systemctl reload nginx
 
-# 2. Stop Docker worker first, then restore PM2 1HandIndia processes
+# 2. Stop Docker worker first, then restore all three PM2 1HandIndia processes
 cd /var/www/indihub
 docker compose -f docker-compose.prod.yml --env-file .env.production --profile worker stop worker || true
-pm2 resurrect /home/indihub/.pm2/dump.pm2.bak || pm2 start /var/www/indihub/ecosystem.config.js --only indihub-api,indihub-web,indihub-worker --env production
+pm2 resurrect /home/indihub/backups/pre-docker-<TIMESTAMP>/dump.pm2.bak || pm2 start /var/www/indihub/ecosystem.config.js --only indihub-api,indihub-web,indihub-worker --env production
 pm2 save
+pm2 list
 
 # 3. Stop standby Docker web/api containers
 docker compose -f docker-compose.prod.yml --env-file .env.production --profile blue --profile green down
