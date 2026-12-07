@@ -71,6 +71,9 @@ WEB_HOST="127.0.0.1"
 # Worker internal API route (Nginx 127.0.0.1:4099 forwards to active blue/green API slot)
 WORKER_INTERNAL_API_URL="http://127.0.0.1:4099"
 
+# BuildKit network mode on CSF-protected VPS hosts (where DOCKER = "0" in csf.conf blocks bridge DNS)
+DOCKER_BUILD_NETWORK="host"
+
 # Fixed Server Actions encryption key shared across Blue and Green slots (build + runtime).
 # Passed via BuildKit secret at build time and env_file at runtime (never in Dockerfile ARG/ENV).
 # Generate once: openssl rand -base64 32
@@ -129,8 +132,12 @@ readlink -f .env
 set -a && source .env.production && set +a
 node -e 'const u = new URL(process.env.DATABASE_URL); console.log("PM2 / .env.production DB target:", u.hostname + ":" + (u.port || "5432") + u.pathname);'
 npx prisma migrate status --schema prisma/schema.prisma
-# Run ONLY when you explicitly intend to apply pending migrations:
+# Run ONLY after taking a `pg_dump -Fc` backup and when explicitly approved to apply pending migrations:
+# LATEST_BACKUP_DIR="$(ls -dt /home/indihub/backups/pre-docker-* | head -n 1)"
+# pg_dump -Fc "${DATABASE_URL%%\?*}" -f "$LATEST_BACKUP_DIR/indihub_staging.dump"
+# ls -lh "$LATEST_BACKUP_DIR/indihub_staging.dump"
 # npx prisma migrate deploy --schema prisma/schema.prisma
+# npx prisma migrate status --schema prisma/schema.prisma
 ```
 
 ### Step 3: Build Slot A (`blue`: Web `3005`, API `4001`) + Worker With Low Priority (`nice` / `ionice`)

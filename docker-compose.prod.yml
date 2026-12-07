@@ -73,6 +73,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.api
+      network: ${DOCKER_BUILD_NETWORK:-default}
     mem_limit: 2048m
     volumes: *storage-volumes
     environment:
@@ -88,6 +89,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.web
+      network: ${DOCKER_BUILD_NETWORK:-default}
       args: *web-build-args
       secrets:
         - next_server_actions_encryption_key
@@ -110,6 +112,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.api
+      network: ${DOCKER_BUILD_NETWORK:-default}
     mem_limit: 2048m
     volumes: *storage-volumes
     environment:
@@ -125,6 +128,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.web
+      network: ${DOCKER_BUILD_NETWORK:-default}
       args: *web-build-args
       secrets:
         - next_server_actions_encryption_key
@@ -147,6 +151,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.worker
+      network: ${DOCKER_BUILD_NETWORK:-default}
     mem_limit: 1536m
     volumes: *storage-volumes
     environment:

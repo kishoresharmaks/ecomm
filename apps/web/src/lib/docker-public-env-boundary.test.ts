@@ -61,5 +61,6 @@ describe("Docker public web environment boundary", () => {
     expect(composeProd).toContain("NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.1handindia.com}");
     expect(composeProd).toContain("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}");
     expect(composeProd).toContain("NEXT_DEPLOYMENT_ID: ${NEXT_DEPLOYMENT_ID:-}");
+    expect(composeProd).toContain("network: ${DOCKER_BUILD_NETWORK:-default}");
   });
 });
