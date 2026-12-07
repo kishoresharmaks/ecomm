@@ -226,6 +226,13 @@ export type DeliveryPartnerApplicationMe = {
   isDeliveryPartner: boolean;
 };
 
+export type DeliveryAccountDeletionRequest = {
+  id: string;
+  status: string;
+  subject: string;
+  createdAt?: string;
+};
+
 export type DeliveryUpdatePayload = {
   status?: DeliveryStatus;
   trackingReference?: string | undefined;
@@ -322,6 +329,21 @@ export function requestDeliveryWalletPayout(auth: MobileAuthHeaders, note?: stri
     path: "/delivery/wallet/payout-requests",
     auth,
     body: compactPayload({ note }),
+  });
+}
+
+export function requestDeliveryAccountDeletion(auth: MobileAuthHeaders) {
+  return postJson<DeliveryAccountDeletionRequest>({
+    path: "/support-requests/authenticated",
+    auth,
+    body: {
+      topic: "DELIVERY",
+      requesterType: "DELIVERY_PARTNER",
+      preferredContactChannel: "EMAIL",
+      subject: "Delivery partner account deletion request",
+      message:
+        "Please delete my 1HandIndia delivery partner account and associated personal data. I understand that legally required tax, payout, COD, transaction, fraud-prevention, and audit records may be retained for the required period.",
+    },
   });
 }
 

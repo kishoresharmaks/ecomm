@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getJson } from "../../lib/api";
 import {
+  requestDeliveryAccountDeletion,
   sellerToCustomerDistanceLabel,
   sellerToCustomerDistancesKm,
   shipmentDistanceLabel,
@@ -140,5 +141,26 @@ describe("mobile API query serialization", () => {
     });
 
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("deliveryStatus=PENDING&deliveryStatus=PACKED");
+  });
+
+  it("submits authenticated delivery partner account deletion support request", async () => {
+    const fetchMock = vi.fn(async (_input: Parameters<typeof fetch>[0], _init?: Parameters<typeof fetch>[1]) =>
+      new Response(JSON.stringify({ id: "req_1", status: "OPEN", subject: "Delivery partner account deletion request" }), {
+        headers: { "Content-Type": "application/json" },
+        status: 201,
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await requestDeliveryAccountDeletion({ bearerToken: "tok_123" });
+    expect(result.id).toBe("req_1");
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/support-requests/authenticated");
+    const init = fetchMock.mock.calls[0]?.[1];
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      topic: "DELIVERY",
+      requesterType: "DELIVERY_PARTNER",
+      preferredContactChannel: "EMAIL",
+    });
   });
 });

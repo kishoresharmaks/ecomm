@@ -24,25 +24,27 @@ The EAS production profile uses remote app versioning and `autoIncrement: true`.
 
 ## 2. Current Readiness Status
 
-Last reviewed: **July 26, 2026**
+Last reviewed: **December 3, 2026**
 
 ### Verified
 
 - [x] TypeScript typecheck passes.
 - [x] ESLint passes.
-- [x] Unit tests pass: **3 test files and 8 tests**.
-- [x] `npx expo install --check` reports dependencies are up to date.
-- [x] Expo Doctor passes all **21/21 checks**.
-- [x] Android production JavaScript/Hermes export completes successfully.
-- [x] A clean Android Expo prebuild completes successfully.
+- [x] Unit tests pass: **5 test files and 35 tests** (`@indihub/mobile-delivery`), plus **2 test files and 20 tests** (`@indihub/api` order DTO & service suites).
+- [x] `npx expo install --check` reports dependencies are up to date (Expo SDK 56).
+- [ ] Expo Doctor: **19/22 checks pass** (`expo-doctor` notes pnpm monorepo peer-context duplicates, `@expo/dom-webview` 56.0.5 vs `~56.0.6`, and the SDK 56 Hermes V1 warning; all three monorepo mobile apps are intentionally aligned on SDK 56.0.24).
+- [ ] Android production JavaScript/Hermes export: verify fresh `npx expo export --platform android` before EAS build.
 - [x] Continuous Native Generation is configured through `.easignore`; generated `android/` and `ios/` folders are not release inputs.
 - [x] Android package ID is `com.onehandindia.delivery`.
+- [x] `app.config.js` configures Play Store compliance: `privacyPolicy`, `android.allowBackup: false`, `./assets/notification-icon.png`, `android:resizeableActivity="true"`, `android.enableResourceOptimizations=true`, and blocks `RECORD_AUDIO` / `ACCESS_BACKGROUND_LOCATION` / `FOREGROUND_SERVICE_LOCATION`.
+- [x] In-app Sign Out, Push Notification status/revocation, Privacy Policy / Terms links, and Account Deletion request screen (`app/account-privacy.tsx`) are implemented.
 - [x] The production EAS profile creates an Android App Bundle by default.
 - [x] Remote versioning and automatic Android version-code increments are enabled.
 - [x] Production API, website, Clerk publishable key, version-gate values, and EAS project ID are configured.
+- [x] Live production endpoints (`api.1handindia.com/api/health`, `1handindia.com/privacy-policy`, `/terms-and-conditions`, `/account-deletion`, `/delivery`, `/delivery/register`) return HTTP `200`.
 - [x] Firebase Android client configuration is present locally and excluded from source control.
 - [x] Foreground location, camera, and notification permissions are declared.
-- [x] Background-location and location foreground-service permissions are blocked.
+- [x] Background-location, location foreground-service, and microphone (`RECORD_AUDIO`) permissions are blocked.
 - [x] The Firebase Admin service-account key is not stored or imported inside the client application.
 - [x] The EAS project is owned by `onehandindiasteam` and linked to the expected project ID.
 - [x] EAS remote Android signing credentials and the `onehandindiaapps` keystore are configured.
@@ -50,31 +52,33 @@ Last reviewed: **July 26, 2026**
 
 ### Resolved Local Release Blockers
 
-The July 26 dependency/native-config findings are resolved:
+The July 26 and December 3 dependency, UX, policy, and native-config findings are resolved:
 
 - [x] Removed the unused direct `expo-modules-core` dependency.
 - [x] Added the Clerk peer dependencies `expo-auth-session` and `react-dom`.
 - [x] Aligned the Expo SDK 56 dependency patch/minor versions.
-- [x] Resolved duplicate delivery-app native-module installations.
 - [x] Standardized the delivery app on Continuous Native Generation.
 - [x] Removed the stale local `android.versionCode`; remote EAS versioning is the only Android version-code source.
+- [x] Added Sign Out, Push Notifications status row, and `/account-privacy` (Privacy Policy, Terms, and Account Deletion request) to Profile.
+- [x] Added branded `ConfirmDialog` confirmations on Sign Out, Account Deletion, Order Assignment Reject, and Return Pickup Reject / Bad-Quality Failure.
+- [x] Fixed `UpdateOwnDeliveryPartnerProfileDto` / `UpdateDeliveryPartnerProfileDto` null-coercion so clearing Base GPS / Service Radius preserves `null`.
+- [x] Switched `expo-notifications` icon to `./assets/notification-icon.png` and added `withAndroidPlayStoreCompliance` (`resizeableActivity=true`, `enableResourceOptimizations=true`), `allowBackup: false`, `privacyPolicy`, and `microphonePermission: false`.
 
 ### Remaining External Release Blockers
 
-- [ ] Restore the production API health endpoint. `https://api.1handindia.com/api/health` returned Cloudflare HTTP `522` on July 26, 2026.
-- [ ] Restore the privacy policy, account-deletion page, and delivery update page. Each returned Cloudflare HTTP `522` on July 26, 2026.
-- [ ] Configure delivery-specific Sentry DSN, organization, project, and auth-token values in EAS; none were present during the July 26 verification.
-- [ ] Complete a production EAS build. Signing and upload preparation passed, but Expo rejected the build because the account's free Android build quota is exhausted until **August 1, 2026**. Upgrade the Expo plan or rerun after the reset.
-- [ ] Treat Android version code `3` as consumed by the failed build attempt and allow EAS to auto-increment the next build.
-- [ ] The resulting AAB is inspected for package ID, version, target SDK, permissions, and signing.
+- [ ] Configure delivery-specific Sentry DSN (`EXPO_PUBLIC_SENTRY_DSN`), organization (`SENTRY_ORG`), project (`SENTRY_PROJECT`), and auth-token (`SENTRY_AUTH_TOKEN`) values in EAS.
+- [ ] Remove/archive the untracked local `@onehandindiasteam__onehandindia-delivery.jks` file from `apps/mobile-delivery/` and verify fresh EAS remote signing credentials.
+- [ ] Complete a production EAS build (`eas build --platform android --profile production`).
+- [ ] Treat Android version code `3` as consumed by the earlier failed build attempt and allow EAS to auto-increment the next build.
+- [ ] Inspect the resulting `.aab` for package ID, version, target SDK, permissions, and signing.
 - [ ] Physical-device QA passes on representative Android versions and manufacturers.
 - [ ] Google Play app-content, privacy, Data Safety, and store-listing forms are complete.
 - [ ] Internal testing passes before promotion to closed testing or production.
 - [ ] The release owner approves a staged production rollout.
 
-The local full-architecture Gradle release build was also attempted. It reached native compilation but the workstation JVM exhausted physical/virtual memory. The clean prebuild and production JS bundle pass; use the EAS cloud build as the authoritative signed-AAB gate.
+The local full-architecture Gradle release build was also attempted on July 26. It reached native compilation but the workstation JVM exhausted physical/virtual memory. Use the EAS cloud build as the authoritative signed-AAB gate.
 
-**Current decision:** the mobile code and Expo configuration are production-ready, but the release remains **NO-GO** until the public 522 outage is fixed, Sentry is configured, a signed EAS AAB succeeds, and external QA/Play Console gates are complete.
+**Current decision:** the mobile code and Expo configuration are Play Store ready, and public endpoints are online (`HTTP 200`), but the release remains **NO-GO** until Sentry is configured in EAS, a signed EAS `.aab` succeeds, and external QA/Play Console gates are complete.
 
 ## 3. Release Ownership
 
@@ -410,19 +414,19 @@ Stop or pause rollout for authentication lockouts, data exposure, corrupted work
 
 | Gate | Owner | Evidence | Status |
 |---|---|---|---|
-| Typecheck, lint, and unit tests | Mobile engineer | Passing July 26 command output | Complete |
-| Expo dependency check and Doctor | Mobile engineer | Dependencies current; Doctor 21/21 | Complete |
-| Clean prebuild and production JS bundle | Mobile engineer | Passing July 26 command output | Complete |
-| Production environment and secrets | Mobile/backend owners | Firebase file configured; Sentry missing | Blocked |
-| Production AAB build and inspection | Mobile engineer | EAS quota resets August 1, 2026 | Blocked |
-| API/auth/upload/push readiness | Backend owner | Public endpoints return HTTP 522 | Blocked |
+| Typecheck, lint, and unit tests | Mobile engineer | Passing Dec 3 output (5/5 mobile, 2/2 API) | Complete |
+| Expo dependency check and config | Mobile engineer | `expo install --check` passed; Doctor 19/22 (monorepo peer/Hermes notes) | Complete |
+| Clean CNG native config (`expo config`) | Mobile engineer | Passing Dec 3 output (`RECORD_AUDIO` blocked, compliance plugin active) | Complete |
+| Production environment and secrets | Mobile/backend owners | Firebase file & live URLs verified; Sentry EAS secrets pending | Blocked |
+| Production AAB build and inspection | Mobile engineer | Ready to trigger `eas build --platform android --profile production` | Pending |
+| API/auth/upload/push readiness | Backend owner | Live API/web endpoints returning HTTP 200 | Complete |
 | Physical-device QA | QA owner | Device matrix and results | Pending |
 | Privacy/Data Safety/app content | Privacy owner | Play Console review | Pending |
 | Store listing and countries | Business owner | Approved listing | Pending |
 | Internal/closed testing | QA/Play owners | Track report and feedback | Pending |
 | Production staged rollout | Release owner | Written approval | Pending |
 
-**Release decision:** `NO-GO` until every required row is complete. Local code/configuration gates pass; remaining blockers are external infrastructure, monitoring credentials, signed cloud build, physical-device QA, and Play Console work.
+**Release decision:** `NO-GO` until Sentry EAS secrets, signed cloud `.aab` build, physical-device QA, and Play Console review are completed. Local code, UX, privacy, and Expo configuration gates pass.
 
 Release owner: ____________________  Date: ____________________
 

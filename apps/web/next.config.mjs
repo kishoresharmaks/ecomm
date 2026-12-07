@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { URL } from "node:url";
 import { config as loadEnv } from "dotenv";
-import { withSentryConfig } from "@sentry/nextjs";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 const webDirectory = path.dirname(fileURLToPath(import.meta.url));
 const workspaceDirectory = path.resolve(webDirectory, "../..");

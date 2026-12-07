@@ -161,23 +161,23 @@ export class UpdateDeliveryPartnerProfileDto {
 
   @ApiPropertyOptional({ example: 11.0168 })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => normalizeOptionalNullableNumber(value))
   @IsLatitude()
-  baseLatitude?: number;
+  baseLatitude?: number | null;
 
   @ApiPropertyOptional({ example: 76.9558 })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => normalizeOptionalNullableNumber(value))
   @IsLongitude()
-  baseLongitude?: number;
+  baseLongitude?: number | null;
 
   @ApiPropertyOptional({ example: 12 })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => normalizeOptionalNullableNumber(value))
   @IsInt()
   @Min(1)
   @Max(500)
-  serviceRadiusKm?: number;
+  serviceRadiusKm?: number | null;
 
   @ApiPropertyOptional({ example: 500000 })
   @IsOptional()
@@ -264,19 +264,19 @@ export class UpdateOwnDeliveryPartnerProfileDto {
 
   @ApiPropertyOptional({ example: 11.0168 })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => normalizeOptionalNullableNumber(value))
   @IsLatitude()
   baseLatitude?: number | null;
 
   @ApiPropertyOptional({ example: 76.9558 })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => normalizeOptionalNullableNumber(value))
   @IsLongitude()
   baseLongitude?: number | null;
 
   @ApiPropertyOptional({ example: 12 })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => normalizeOptionalNullableNumber(value))
   @IsInt()
   @Min(1)
   @Max(500)
@@ -381,4 +381,14 @@ function normalizeStringArray(value: unknown) {
   }
 
   return value;
+}
+
+function normalizeOptionalNullableNumber(value: unknown) {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value === null || value === "") {
+    return null;
+  }
+  return typeof value === "number" ? value : Number(value);
 }

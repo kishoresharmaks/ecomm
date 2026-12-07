@@ -13,7 +13,7 @@ import { AdminAuthService } from "../auth/admin-auth.service";
 import { ClerkAuthService } from "../auth/clerk-auth.service";
 import type { RequestUser } from "../auth/types/indihub-request";
 import { RoleCode, UserStatus } from "@indihub/database";
-import { createWebSocketGatewayOptions } from "../app/cors";
+import { createWebSocketGatewayOptions } from "../common/cors";
 import { isDevAuthAllowed } from "../common/security-helpers";
 import { PrismaService } from "../prisma/prisma.service";
 import { B2BService } from "./b2b.service";

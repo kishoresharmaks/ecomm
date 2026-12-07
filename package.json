@@ -25,7 +25,7 @@
     "api:contract:check": "pnpm --dir apps/api openapi:contract --compare=docs/architecture/contracts/openapi.json",
     "test:integration:api": "vitest run --root apps/api src/app/backend.integration.test.ts",
     "format": "prettier --write .",
-    "db:generate": "prisma generate --schema prisma/schema.prisma",
+    "db:generate": "prisma generate --schema prisma/schema.prisma --no-hints",
     "db:validate": "prisma validate --schema prisma/schema.prisma",
     "db:migrate": "prisma migrate dev --schema prisma/schema.prisma",
     "db:push": "prisma db push --schema prisma/schema.prisma",

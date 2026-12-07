@@ -10,7 +10,7 @@ import {
 } from "@nestjs/websockets";
 import type { Server, Socket } from "socket.io";
 import { RoleCode, UserStatus } from "@indihub/database";
-import { createWebSocketGatewayOptions } from "../app/cors";
+import { createWebSocketGatewayOptions } from "../common/cors";
 import { AdminAuthService } from "../auth/admin-auth.service";
 import { ClerkAuthService } from "../auth/clerk-auth.service";
 import type { RequestUser } from "../auth/types/indihub-request";

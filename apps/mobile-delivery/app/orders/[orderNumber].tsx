@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
   Card,
+  ConfirmDialog,
   Field,
   Header,
   QueryState,
@@ -74,6 +75,7 @@ export default function DeliveryOrderDetailScreen() {
   const params = useLocalSearchParams<{ orderNumber?: string }>();
   const orderNumber = String(params.orderNumber ?? "");
   const [notice, setNotice] = useState<{ message: string; tone: "success" | "danger" } | null>(null);
+  const [confirmReject, setConfirmReject] = useState(false);
   const [assignmentNote, setAssignmentNote] = useState("");
   const [deliveryNote, setDeliveryNote] = useState("");
   const [selectedDeliveryStatus, setSelectedDeliveryStatus] = useState<DeliveryStatus>("PENDING");
@@ -283,7 +285,7 @@ export default function DeliveryOrderDetailScreen() {
                 tone="danger"
                 disabled={assignmentMutation.isPending || assignmentAccepted}
                 style={{ flex: 1 }}
-                onPress={() => assignmentMutation.mutate("REJECT")}
+                onPress={() => setConfirmReject(true)}
               />
             </View>
           </Card>
@@ -409,6 +411,20 @@ export default function DeliveryOrderDetailScreen() {
           </Card>
         </>
       ) : null}
+      <ConfirmDialog
+        visible={confirmReject}
+        title="Reject this delivery assignment?"
+        message="This order will be returned to dispatch for reassignment."
+        cancelLabel="Keep assignment"
+        confirmLabel="Reject assignment"
+        tone="danger"
+        loading={assignmentMutation.isPending && assignmentMutation.variables === "REJECT"}
+        onCancel={() => setConfirmReject(false)}
+        onConfirm={() => {
+          setConfirmReject(false);
+          assignmentMutation.mutate("REJECT");
+        }}
+      />
     </Screen>
   );
 }

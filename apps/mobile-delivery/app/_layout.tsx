@@ -155,6 +155,7 @@ function DeliveryRouteGate() {
         <Stack.Screen name="auth/sign-in" />
         <Stack.Screen name="sso-callback" />
         <Stack.Screen name="access-blocked" />
+        <Stack.Screen name="account-privacy" />
         <Stack.Screen name="orders/[orderNumber]" />
         <Stack.Screen name="returns/[requestNumber]" />
       </Stack>

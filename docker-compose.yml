@@ -22,7 +22,7 @@ services:
     network_mode: "host"
     restart: always
     environment:
-      - PORT=3002
+      - PORT=3000
     env_file:
       - .env
 

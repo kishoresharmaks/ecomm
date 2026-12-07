@@ -354,7 +354,7 @@
     {
       "from": "order-management",
       "to": "identity-access",
-      "count": 51
+      "count": 52
     },
     {
       "from": "order-management",
@@ -374,7 +374,7 @@
     {
       "from": "platform",
       "to": "identity-access",
-      "count": 12
+      "count": 13
     },
     {
       "from": "seller-management",
@@ -389,7 +389,7 @@
     {
       "from": "seller-management",
       "to": "identity-access",
-      "count": 26
+      "count": 27
     },
     {
       "from": "seller-management",

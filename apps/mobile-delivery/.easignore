@@ -1,5 +1,7 @@
 .expo/
+.expo-run/
 .expo-test-export/
+.turbo/
 node_modules/
 .env
 dist/
@@ -7,3 +9,10 @@ build/
 /android
 /ios
 expo-env.d.ts
+*.jks
+*.keystore
+*adminsdk*.json
+*service-account*.json
+playstore-assets/
+PRODUCTION_CHECKLIST.md
+PLAYSTORE_CLOSED_TESTING_SUBMISSION.md

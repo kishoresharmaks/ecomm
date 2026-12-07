@@ -1,3 +1,4 @@
+import { useAuth } from "@clerk/clerk-expo";
 import {
   AlertCircleIcon,
   ArrowRight01Icon,
@@ -6,14 +7,18 @@ import {
   DeliveryTruck01Icon,
   InformationCircleIcon,
   Location01Icon,
+  Logout03Icon,
   MapsLocation01Icon,
+  Notification02Icon,
   Settings02Icon,
+  Shield01Icon,
   UserCircle02Icon,
   Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Location from "expo-location";
+import { useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -30,9 +35,14 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useMobileDeliveryAuth } from "../../src/auth/mobile-delivery-auth-context";
-import { QueryState, formatPaise } from "../../src/components/screen";
+import { mobileDeliveryAuthErrorMessage, useMobileDeliveryAuth } from "../../src/auth/mobile-delivery-auth-context";
+import { ConfirmDialog, QueryState, formatPaise } from "../../src/components/screen";
 import { getDeliveryProfile, updateDeliveryProfile } from "../../src/features/delivery/delivery-api";
+import {
+  revokeCurrentDeliveryPushToken,
+  useDeliveryPushNotificationStatus,
+  type DeliveryPushPermissionState,
+} from "../../src/features/delivery/use-delivery-push-notifications";
 import { useServerSync } from "../../src/lib/use-server-sync";
 
 const colors = {
@@ -120,9 +130,15 @@ function ProfileInputField({ label, icon, error, hint, style, ...props }: Profil
 
 export default function DeliveryProfileScreen() {
   const auth = useMobileDeliveryAuth();
+  const { signOut } = useAuth();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
+  const pushStatus = useDeliveryPushNotificationStatus();
 
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
   const [vehicleNumber, setVehicleNumber] = useState("");
   const [isAvailable, setIsAvailable] = useState(true);
@@ -251,6 +267,22 @@ export default function DeliveryProfileScreen() {
   };
 
   const bottomPadding = 100 + Math.max(0, insets.bottom);
+  const pushBadge = pushStatusDisplay(pushStatus.state);
+
+  const handleSignOut = async () => {
+    setSignOutError(null);
+    setSigningOut(true);
+    try {
+      await revokeCurrentDeliveryPushToken();
+      await signOut();
+      setConfirmSignOut(false);
+    } catch (caught) {
+      setConfirmSignOut(false);
+      setSignOutError(mobileDeliveryAuthErrorMessage(caught));
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["left", "right", "top"]}>
@@ -629,8 +661,95 @@ export default function DeliveryProfileScreen() {
               )}
             </Pressable>
           </View>
+
+          {/* ─── Account, Notifications & Session ────────────── */}
+          <View style={styles.card}>
+            <View style={styles.cardHeaderRow}>
+              <View style={[styles.cardHeaderIconBox, { backgroundColor: colors.softSurface }]}>
+                <HugeiconsIcon icon={Notification02Icon} size={18} color={colors.navy} strokeWidth={2.2} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardHeading}>Account & Notifications</Text>
+                <Text style={styles.cardSubheading}>Delivery alerts, privacy controls, and session</Text>
+              </View>
+            </View>
+
+            <View style={styles.accountInfoRow}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.accountRowTitle}>Push notifications</Text>
+                <Text style={styles.accountRowSubtitle}>{pushBadge.message}</Text>
+              </View>
+              {pushStatus.state === "permission-denied" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void Linking.openSettings()}
+                  style={styles.inlineActionChip}
+                >
+                  <Text style={styles.inlineActionChipText}>Settings</Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => pushStatus.refresh()}
+                  style={styles.inlineActionChip}
+                >
+                  <Text style={styles.inlineActionChipText}>{pushBadge.label}</Text>
+                </Pressable>
+              )}
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push("/account-privacy")}
+              style={styles.navActionRow}
+            >
+              <View style={[styles.cardHeaderIconBox, { backgroundColor: colors.primaryMuted }]}>
+                <HugeiconsIcon icon={Shield01Icon} size={18} color={colors.primary} strokeWidth={2.2} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.accountRowTitle}>Account & privacy</Text>
+                <Text style={styles.accountRowSubtitle}>Privacy policy, terms, and account deletion</Text>
+              </View>
+              <HugeiconsIcon icon={ArrowRight01Icon} size={18} color={colors.muted} strokeWidth={2} />
+            </Pressable>
+
+            {signOutError ? (
+              <View style={styles.errorBanner}>
+                <HugeiconsIcon icon={AlertCircleIcon} size={18} color={colors.danger} strokeWidth={2.2} />
+                <Text style={styles.errorBannerText}>{signOutError}</Text>
+              </View>
+            ) : null}
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={signingOut}
+              onPress={() => setConfirmSignOut(true)}
+              style={[styles.signOutBtn, signingOut ? styles.btnDisabled : null]}
+            >
+              {signingOut ? (
+                <ActivityIndicator color={colors.danger} size="small" />
+              ) : (
+                <View style={styles.btnRow}>
+                  <HugeiconsIcon icon={Logout03Icon} size={18} color={colors.danger} strokeWidth={2.2} />
+                  <Text style={styles.signOutBtnText}>Sign out</Text>
+                </View>
+              )}
+            </Pressable>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <ConfirmDialog
+        visible={confirmSignOut}
+        title="Sign out of Delivery Hub?"
+        message="You will stop receiving assignment push alerts on this device until you sign in again."
+        cancelLabel="Stay signed in"
+        confirmLabel="Sign out"
+        tone="danger"
+        loading={signingOut}
+        onCancel={() => setConfirmSignOut(false)}
+        onConfirm={() => void handleSignOut()}
+      />
     </SafeAreaView>
   );
 }
@@ -669,6 +788,23 @@ function serviceRadiusValidationError(value: string) {
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= 500
     ? null
     : "Service radius must be a whole number from 1 to 500 km.";
+}
+
+function pushStatusDisplay(state: DeliveryPushPermissionState) {
+  switch (state) {
+    case "registered":
+      return { label: "Active", message: "Enabled for assigned orders and returns." };
+    case "permission-denied":
+      return { label: "Settings", message: "Permission denied. Enable notifications in settings." };
+    case "expo-go-unsupported":
+      return { label: "Dev mode", message: "Requires a development or Play build." };
+    case "device-unsupported":
+      return { label: "Emulator", message: "Push notifications require a physical device." };
+    case "unavailable":
+      return { label: "Retry", message: "Could not register push token. Tap to retry." };
+    default:
+      return { label: "Checking", message: "Verifying notification registration..." };
+  }
 }
 
 /* ─── Apple UI Styles ──────────────────────────────────── */
@@ -1175,5 +1311,62 @@ const styles = StyleSheet.create({
   },
   btnDisabled: {
     opacity: 0.5,
+  },
+  accountInfoRow: {
+    alignItems: "center",
+    backgroundColor: colors.softSurface,
+    borderColor: colors.border,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    padding: 12,
+  },
+  navActionRow: {
+    alignItems: "center",
+    backgroundColor: colors.softSurface,
+    borderColor: colors.border,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    padding: 12,
+  },
+  accountRowTitle: {
+    color: colors.navy,
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  accountRowSubtitle: {
+    color: colors.muted,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  inlineActionChip: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  inlineActionChipText: {
+    color: colors.navy,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  signOutBtn: {
+    alignItems: "center",
+    backgroundColor: colors.dangerLight,
+    borderColor: "#FECACA",
+    borderRadius: 12,
+    borderWidth: 1,
+    height: 48,
+    justifyContent: "center",
+  },
+  signOutBtnText: {
+    color: colors.danger,
+    fontSize: 14,
+    fontWeight: "900",
   },
 });

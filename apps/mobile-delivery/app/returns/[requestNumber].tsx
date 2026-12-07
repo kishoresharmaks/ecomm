@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Field, Header, QueryState, Screen, StatusChip, formatPaise, humanize } from "../../src/components/screen";
+import { Button, Card, ConfirmDialog, Field, Header, QueryState, Screen, StatusChip, formatPaise, humanize } from "../../src/components/screen";
 import { addressLine, type AddressSnapshot } from "../../src/features/delivery/delivery-api";
 import {
   acceptDeliveryReturnPickup,
@@ -28,6 +28,7 @@ export default function DeliveryReturnDetailScreen() {
   const params = useLocalSearchParams<{ requestNumber?: string }>();
   const requestNumber = String(params.requestNumber ?? "");
   const [notice, setNotice] = useState<{ message: string; tone: "success" | "danger" } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<"reject" | "fail-quality" | null>(null);
   const [assignmentNote, setAssignmentNote] = useState("");
   const [pickupNote, setPickupNote] = useState("");
   const [pickupProofReference, setPickupProofReference] = useState("");
@@ -190,7 +191,7 @@ export default function DeliveryReturnDetailScreen() {
                 <Field label="Assignment note" value={assignmentNote} onChangeText={setAssignmentNote} placeholder="Optional note for operations" multiline />
                 <View style={{ flexDirection: "row", gap: 10 }}>
                   <Button title="Accept" disabled={assignmentPending} loading={acceptMutation.isPending} style={{ flex: 1 }} onPress={() => acceptMutation.mutate()} />
-                  <Button title="Reject" tone="danger" disabled={assignmentPending} loading={rejectMutation.isPending} style={{ flex: 1 }} onPress={() => rejectMutation.mutate()} />
+                  <Button title="Reject" tone="danger" disabled={assignmentPending} loading={rejectMutation.isPending} style={{ flex: 1 }} onPress={() => setConfirmAction("reject")} />
                 </View>
               </>
             ) : (
@@ -228,7 +229,7 @@ export default function DeliveryReturnDetailScreen() {
                   tone="danger"
                   disabled={pickupMutation.isPending || !qualityFailureReady}
                   loading={pickupMutation.isPending && pickupMutation.variables === "FAILED"}
-                  onPress={() => pickupMutation.mutate("FAILED")}
+                  onPress={() => setConfirmAction("fail-quality")}
                 />
                 {!qualityFailureReady ? (
                   <Text style={dangerText}>Quality cancellation needs a proof reference and note.</Text>
@@ -320,6 +321,26 @@ export default function DeliveryReturnDetailScreen() {
           </Card>
         </>
       ) : null}
+      <ConfirmDialog
+        visible={confirmAction !== null}
+        title={confirmAction === "fail-quality" ? "Cancel bad-quality return pickup?" : "Reject this return pickup?"}
+        message={
+          confirmAction === "fail-quality"
+            ? "This marks the return pickup as failed due to item quality or mismatch using your uploaded proof and note."
+            : "This return pickup will be sent back to dispatch for reassignment."
+        }
+        cancelLabel="Go back"
+        confirmLabel={confirmAction === "fail-quality" ? "Confirm failure" : "Reject pickup"}
+        tone="danger"
+        loading={rejectMutation.isPending || (pickupMutation.isPending && pickupMutation.variables === "FAILED")}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          const action = confirmAction;
+          setConfirmAction(null);
+          if (action === "reject") rejectMutation.mutate();
+          else if (action === "fail-quality") pickupMutation.mutate("FAILED");
+        }}
+      />
     </Screen>
   );
 }

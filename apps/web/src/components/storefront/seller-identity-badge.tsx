@@ -66,7 +66,6 @@ export function SellerIdentityBadge({
         )}
       >
         {showLogo ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={resolvedLogo!}
             alt={displayName}

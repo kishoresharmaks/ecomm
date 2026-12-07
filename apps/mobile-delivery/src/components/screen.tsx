@@ -1,4 +1,4 @@
-import { PropsWithChildren, ReactNode, useState } from "react";
+import { PropsWithChildren, ReactNode, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -218,6 +218,99 @@ export function QueryState({
   return null;
 }
 
+export function ConfirmDialog({
+  visible,
+  title,
+  message,
+  confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
+  tone = "primary",
+  loading = false,
+  onConfirm,
+  onCancel,
+}: {
+  visible: boolean;
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  tone?: "primary" | "danger";
+  loading?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+      <View style={styles.modalOverlay}>
+        <View accessibilityViewIsModal style={styles.dialogCard}>
+          <Text style={styles.modalTitle}>{title}</Text>
+          <Text style={styles.dialogMessage}>{message}</Text>
+          <View style={styles.dialogActions}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={loading}
+              onPress={onCancel}
+              style={[styles.dialogButton, styles.secondaryButton, loading ? styles.disabled : null]}
+            >
+              <Text style={styles.secondaryButtonText}>{cancelLabel}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={loading}
+              onPress={onConfirm}
+              style={[
+                styles.dialogButton,
+                tone === "danger" ? styles.dangerButton : styles.dialogConfirmPrimary,
+                loading ? styles.disabled : null,
+              ]}
+            >
+              {loading ? (
+                <ActivityIndicator color={colors.surface} size="small" />
+              ) : (
+                <Text style={styles.buttonText}>{confirmLabel}</Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+export function Toast({
+  visible,
+  message,
+  type = "info",
+  onDismiss,
+}: {
+  visible: boolean;
+  message: string;
+  type?: "success" | "error" | "info";
+  onDismiss: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+
+  useEffect(() => {
+    if (!visible) return undefined;
+    const timer = setTimeout(onDismiss, 3200);
+    return () => clearTimeout(timer);
+  }, [visible, onDismiss]);
+
+  if (!visible) return null;
+
+  return (
+    <View
+      style={[
+        styles.toast,
+        { bottom: Math.max(spacing.xl, insets.bottom + spacing.lg) },
+        type === "success" ? styles.toastSuccess : type === "error" ? styles.toastError : null,
+      ]}
+    >
+      <Text style={styles.toastText}>{message}</Text>
+    </View>
+  );
+}
+
 export function formatPaise(value?: number | null, currency = "INR") {
   const amount = (value ?? 0) / 100;
   return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount);
@@ -274,4 +367,13 @@ const styles = StyleSheet.create({
   emptyTitle: { color: colors.navy, fontSize: 18, fontWeight: "900" },
   emptyText: { color: colors.muted, fontSize: 14, fontWeight: "600", lineHeight: 20 },
   errorCard: { borderColor: "#F5B7B7" },
+  dialogCard: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 18, borderWidth: 1, gap: spacing.md, maxWidth: 420, padding: spacing.lg, width: "100%" },
+  dialogMessage: { color: colors.muted, fontSize: 14, fontWeight: "600", lineHeight: 20 },
+  dialogActions: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.xs },
+  dialogButton: { alignItems: "center", borderRadius: 12, flex: 1, justifyContent: "center", minHeight: 46, paddingHorizontal: spacing.md },
+  dialogConfirmPrimary: { backgroundColor: colors.primary },
+  toast: { alignItems: "center", backgroundColor: colors.ink, borderRadius: 12, left: spacing.lg, padding: spacing.md, position: "absolute", right: spacing.lg, zIndex: 1000 },
+  toastSuccess: { backgroundColor: colors.success },
+  toastError: { backgroundColor: colors.danger },
+  toastText: { color: colors.surface, fontSize: 13, fontWeight: "800", textAlign: "center" },
 });
