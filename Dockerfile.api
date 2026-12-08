@@ -6,6 +6,7 @@ WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@10.20.0 --activate
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json .npmrc ./
+COPY patches/ ./patches/
 COPY prisma/ ./prisma/
 COPY prisma.config.ts ./
 COPY packages/ ./packages/

@@ -40,6 +40,7 @@ describe("Docker public web environment boundary", () => {
 
   it("runs db:generate before build and enforces non-root uid 1001 across all Dockerfiles", () => {
     for (const dockerfile of [dockerfileWeb, dockerfileApi, dockerfileWorker]) {
+      expect(dockerfile).toContain("COPY patches/ ./patches/");
       expect(dockerfile).toContain("pnpm db:generate");
       expect(dockerfile).toContain("USER 1001:1001");
       expect(dockerfile).not.toContain("prisma migrate deploy");
