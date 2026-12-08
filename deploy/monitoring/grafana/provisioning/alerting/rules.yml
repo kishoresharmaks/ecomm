@@ -35,7 +35,7 @@ groups:
               datasource: { type: __expr__, uid: __expr__ }
               expression: A
               reducer: last
-              settings: { mode: strict }
+              settings: { mode: dropNN }
               type: reduce
               refId: B
           - refId: C
@@ -83,7 +83,7 @@ groups:
               datasource: { type: __expr__, uid: __expr__ }
               expression: A
               reducer: last
-              settings: { mode: strict }
+              settings: { mode: dropNN }
               type: reduce
               refId: B
           - refId: C
@@ -131,7 +131,7 @@ groups:
               datasource: { type: __expr__, uid: __expr__ }
               expression: A
               reducer: last
-              settings: { mode: strict }
+              settings: { mode: dropNN }
               type: reduce
               refId: B
           - refId: C
@@ -179,7 +179,7 @@ groups:
               datasource: { type: __expr__, uid: __expr__ }
               expression: A
               reducer: last
-              settings: { mode: strict }
+              settings: { mode: dropNN }
               type: reduce
               refId: B
           - refId: C
@@ -227,7 +227,7 @@ groups:
               datasource: { type: __expr__, uid: __expr__ }
               expression: A
               reducer: last
-              settings: { mode: strict }
+              settings: { mode: dropNN }
               type: reduce
               refId: B
           - refId: C
@@ -275,7 +275,7 @@ groups:
               datasource: { type: __expr__, uid: __expr__ }
               expression: A
               reducer: last
-              settings: { mode: strict }
+              settings: { mode: dropNN }
               type: reduce
               refId: B
           - refId: C
@@ -323,7 +323,7 @@ groups:
               datasource: { type: __expr__, uid: __expr__ }
               expression: A
               reducer: last
-              settings: { mode: strict }
+              settings: { mode: dropNN }
               type: reduce
               refId: B
           - refId: C
@@ -371,7 +371,7 @@ groups:
               datasource: { type: __expr__, uid: __expr__ }
               expression: A
               reducer: last
-              settings: { mode: strict }
+              settings: { mode: dropNN }
               type: reduce
               refId: B
           - refId: C
@@ -419,7 +419,7 @@ groups:
               datasource: { type: __expr__, uid: __expr__ }
               expression: A
               reducer: last
-              settings: { mode: strict }
+              settings: { mode: dropNN }
               type: reduce
               refId: B
           - refId: C
