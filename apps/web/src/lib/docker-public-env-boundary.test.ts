@@ -7,6 +7,10 @@ const dockerfileWorker = readFileSync(new URL("../../../../Dockerfile.worker", i
 const deployScript = readFileSync(new URL("../../../../scripts/deploy/deploy-blue-green.sh", import.meta.url), "utf8");
 const compose = readFileSync(new URL("../../../../docker-compose.yml", import.meta.url), "utf8");
 const composeProd = readFileSync(new URL("../../../../docker-compose.prod.yml", import.meta.url), "utf8");
+const composeMonitoring = readFileSync(
+  new URL("../../../../deploy/monitoring/docker-compose.monitoring.yml", import.meta.url),
+  "utf8",
+);
 const dockerignore = readFileSync(new URL("../../../../.dockerignore", import.meta.url), "utf8");
 
 describe("Docker public web environment boundary", () => {
@@ -79,5 +83,22 @@ describe("Docker public web environment boundary", () => {
     expect(dockerignore).toContain("shared");
     expect(deployScript).toContain("X-Forwarded-Proto: https");
     expect(deployScript).toContain('[[ "$status_primary" == "200" ]] && [[ "$status_proxy" == "200" ]]');
+  });
+
+  it("keeps the Prometheus/Grafana monitoring stack loopback-only and free of inline credentials", () => {
+    expect(composeMonitoring).toContain('network_mode: "host"');
+    expect(composeMonitoring).toContain("127.0.0.1:9091");
+    expect(composeMonitoring).toContain("--listen_ip=127.0.0.1");
+    expect(composeMonitoring).toContain("--web.listen-address=127.0.0.1:9100");
+    expect(composeMonitoring).toContain("--web.listen-address=127.0.0.1:9121");
+    expect(composeMonitoring).toContain("--web.listen-address=127.0.0.1:9187");
+    expect(composeMonitoring).toContain("--web.listen-address=127.0.0.1:9115");
+    expect(composeMonitoring).toContain('GF_SERVER_HTTP_ADDR: "127.0.0.1"');
+    expect(composeMonitoring).toContain('GF_SERVER_HTTP_PORT: "3040"');
+    expect(composeMonitoring).toContain('GF_AUTH_ANONYMOUS_ENABLED: "false"');
+    expect(composeMonitoring).toContain('GF_USERS_ALLOW_SIGN_UP: "false"');
+    expect(composeMonitoring).not.toContain("GF_SECURITY_ADMIN_PASSWORD:");
+    expect(composeMonitoring).not.toContain("REDIS_PASSWORD:");
+    expect(composeMonitoring).not.toContain("DATA_SOURCE_NAME:");
   });
 });

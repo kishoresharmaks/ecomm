@@ -1,0 +1,127 @@
+name: indihub-monitoring
+
+x-monitoring-common: &monitoring-common
+  network_mode: "host"
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  node-exporter:
+    <<: *monitoring-common
+    container_name: indihub-node-exporter
+    image: prom/node-exporter:v1.9.0
+    user: "65534:65534"
+    pid: "host"
+    mem_limit: 96m
+    command:
+      - "--path.rootfs=/host"
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+      - "--web.listen-address=127.0.0.1:9100"
+    volumes:
+      - /:/host:ro,rslave
+
+  cadvisor:
+    <<: *monitoring-common
+    container_name: indihub-cadvisor
+    image: gcr.io/cadvisor/cadvisor:v0.51.0
+    mem_limit: 256m
+    command:
+      - "--listen_ip=127.0.0.1"
+      - "--port=9280"
+      - "--docker_only=true"
+      - "--housekeeping_interval=15s"
+      - "--store_container_labels=false"
+      - "--whitelisted_container_labels=com.docker.compose.service,com.docker.compose.project"
+      - "--disable_metrics=percpu,sched,tcp,udp,disk,diskIO,hugetlb,referenced_memory,resctrl,cpuset,advtcp,memory_numa"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /dev/disk:/dev/disk:ro
+
+  redis-exporter:
+    <<: *monitoring-common
+    container_name: indihub-redis-exporter
+    image: oliver006/redis_exporter:v1.68.0
+    user: "1001:1001"
+    mem_limit: 96m
+    env_file:
+      - ../../shared/monitoring/.env.monitoring
+    command:
+      - "--web.listen-address=127.0.0.1:9121"
+
+  postgres-exporter:
+    <<: *monitoring-common
+    container_name: indihub-postgres-exporter
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.16.0
+    user: "1001:1001"
+    mem_limit: 96m
+    env_file:
+      - ../../shared/monitoring/.env.monitoring
+    command:
+      - "--web.listen-address=127.0.0.1:9187"
+
+  blackbox-exporter:
+    <<: *monitoring-common
+    container_name: indihub-blackbox-exporter
+    image: prom/blackbox-exporter:v0.25.0
+    user: "65534:65534"
+    mem_limit: 64m
+    command:
+      - "--config.file=/etc/blackbox_exporter/config.yml"
+      - "--web.listen-address=127.0.0.1:9115"
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+
+  prometheus:
+    <<: *monitoring-common
+    container_name: indihub-prometheus
+    image: prom/prometheus:v3.2.1
+    user: "1001:1001"
+    mem_limit: 512m
+    depends_on:
+      - node-exporter
+      - cadvisor
+      - redis-exporter
+      - postgres-exporter
+      - blackbox-exporter
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--storage.tsdb.retention.size=2GB"
+      - "--web.listen-address=127.0.0.1:9091"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ../../shared/monitoring/prometheus-data:/prometheus
+
+  grafana:
+    <<: *monitoring-common
+    container_name: indihub-grafana
+    image: grafana/grafana:11.5.2
+    user: "1001:1001"
+    mem_limit: 384m
+    depends_on:
+      - prometheus
+    env_file:
+      - ../../shared/monitoring/.env.monitoring
+    environment:
+      GF_SERVER_HTTP_ADDR: "127.0.0.1"
+      GF_SERVER_HTTP_PORT: "3040"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ../../shared/monitoring/grafana-data:/var/lib/grafana
