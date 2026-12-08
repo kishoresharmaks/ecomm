@@ -62,16 +62,18 @@ export type StorefrontHomeDataPromise = Promise<StorefrontHomePayload | null>;
 export function StorefrontHome({
   homePromise,
   initialMenus,
+  initialCategories,
   serverLocation,
   serverLocationFingerprint,
 }: {
   homePromise: StorefrontHomeDataPromise;
   initialMenus?: StorefrontHomePayload["menus"] | undefined;
+  initialCategories?: CategorySummary[] | undefined;
   serverLocation: StorefrontBrowsingLocation | null;
   serverLocationFingerprint: string;
 }) {
   return (
-    <StorefrontFrame initialMenus={initialMenus}>
+    <StorefrontFrame initialMenus={initialMenus} initialCategories={initialCategories}>
       <HomeLocationRefreshBridge serverFingerprint={serverLocationFingerprint} />
       <div className="bg-[#FFFCFB] pb-8">
         <Suspense fallback={<HeroFallback />}>

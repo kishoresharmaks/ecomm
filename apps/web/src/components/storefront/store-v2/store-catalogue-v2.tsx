@@ -258,7 +258,7 @@ export function StoreCatalogueV2({
       {/* Product Grid */}
       {!isLoading && !isError && filteredProducts.length > 0 ? (
         <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
-          {filteredProducts.map((product) => {
+          {filteredProducts.map((product, index) => {
             const isAdding = addingProductId === product.id;
             const wishlisted = isWishlisted ? isWishlisted(product.id) : false;
 
@@ -266,6 +266,7 @@ export function StoreCatalogueV2({
               <ProductCard
                 key={product.id}
                 product={product}
+                priority={index < 2}
                 {...(onAddToCart ? { onAddToCart } : {})}
                 isAdding={isAdding}
                 isWishlisted={wishlisted}

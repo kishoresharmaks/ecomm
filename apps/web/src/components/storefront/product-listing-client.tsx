@@ -254,8 +254,8 @@ export function ProductListingClient({
             />
           ) : categoriesQuery.data?.length ? (
             <div className="mt-5 grid gap-4 sm:mt-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {categoriesQuery.data.map((category) => (
-                <StorefrontCategoryCard key={category.id} category={category} variant="directory" />
+              {categoriesQuery.data.map((category, index) => (
+                <StorefrontCategoryCard key={category.id} category={category} variant="directory" priority={index < 4} />
               ))}
             </div>
           ) : (
@@ -274,8 +274,8 @@ export function ProductListingClient({
             description={`Explore subcategories in ${categoryQuery.data.name}`}
           />
           <div className="mt-5 grid gap-4 sm:mt-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {categoryQuery.data.children.map((sub) => (
-              <StorefrontCategoryCard key={sub.id} category={sub} variant="directory" />
+            {categoryQuery.data.children.map((sub, index) => (
+              <StorefrontCategoryCard key={sub.id} category={sub} variant="directory" priority={index < 4} />
             ))}
           </div>
         </StorefrontSection>
@@ -307,10 +307,11 @@ export function ProductListingClient({
                 <StorefrontSkeleton key={index} className="h-64 sm:h-80" />
               ))
             ) : productItems.length ? (
-              productItems.map((product) => (
+              productItems.map((product, index) => (
                 <ProductCard
                   key={product.id}
                   product={product}
+                  priority={index < 2}
                   onAddToCart={(item) => addMutation.mutate(item)}
                   isAdding={addMutation.isPending}
                   isInCart={cartProductIds.has(product.id)}

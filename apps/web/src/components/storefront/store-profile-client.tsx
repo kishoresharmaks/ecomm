@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import type { Route } from "next";
 import {
@@ -205,6 +206,7 @@ export function StoreProfileClient({
                       <StorefrontImage
                         src={logoUrl}
                         alt={`${store.storeName} logo`}
+                        priority
                         sizes="112px"
                         fallbackLabel={(store.storeName ?? "1H").slice(0, 2).toUpperCase()}
                       />
@@ -430,11 +432,14 @@ function StoreServiceTile({ service }: { service: ServiceListing }) {
 function HeroLogoStand() {
   return (
     <div className="relative h-40 w-full self-stretch overflow-hidden sm:h-56 md:h-72">
-      <img
+      <Image
         src={vendorHeroVisualSrc}
         alt=""
-        className="absolute inset-0 h-full w-full object-cover object-center"
-        loading="eager"
+        fill
+        priority
+        fetchPriority="high"
+        sizes="(max-width: 639px) 76px, (max-width: 767px) 176px, 320px"
+        className="object-cover object-center"
         aria-hidden="true"
       />
     </div>

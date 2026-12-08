@@ -60,9 +60,13 @@ export class StorageController {
   })
   async publicImage(
     @Query("key") key: string | undefined,
-    @Res() response: { redirect: (status: number, url: string) => unknown },
+    @Res() response: {
+      redirect: (status: number, url: string) => unknown;
+      setHeader?: (name: string, value: string) => unknown;
+    },
   ) {
     const url = await this.storageService.publicImageUrl(key);
+    response.setHeader?.("Cache-Control", "public, max-age=300, stale-while-revalidate=3600");
     return response.redirect(302, url);
   }
 

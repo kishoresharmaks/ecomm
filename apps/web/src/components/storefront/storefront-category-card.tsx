@@ -10,12 +10,14 @@ import { StorefrontImage } from "./storefront-image";
 type StorefrontCategoryCardProps = {
   category: CategorySummary;
   variant?: "compact" | "directory" | "feature";
+  priority?: boolean;
   className?: string;
 };
 
 export function StorefrontCategoryCard({
   category,
   variant = "compact",
+  priority = false,
   className,
 }: StorefrontCategoryCardProps) {
   const isDirectory = variant === "directory";
@@ -50,6 +52,7 @@ export function StorefrontCategoryCard({
           <StorefrontImage
             src={imageUrl}
             alt={category.name}
+            priority={priority}
             sizes="(max-width: 1024px) 100vw, 520px"
             className="transition duration-500 group-hover:scale-105"
             fallbackLabel={category.name}
@@ -95,6 +98,7 @@ export function StorefrontCategoryCard({
         <StorefrontImage
           src={imageUrl}
           alt={category.name}
+          priority={priority}
           sizes={isDirectory ? "(max-width: 768px) 50vw, 360px" : "(max-width: 768px) 50vw, 260px"}
           className="transition duration-500 group-hover:scale-105"
           fallbackLabel={category.name}

@@ -198,8 +198,13 @@ async function request(path: string, init: RequestInit | undefined, auth: Indihu
   const bearerToken = await bearerTokenForRequest(auth, options);
   const authorizationToken = bearerToken === adminCookieSessionMarker ? undefined : bearerToken;
   const acceptsEncryptedResponse = authorizationToken && canDecryptEncryptedResponses();
+  const method = (init?.method ?? "GET").toUpperCase();
+  const isBodylessRead = (method === "GET" || method === "HEAD") && (init?.body === undefined || init?.body === null);
+  const hasSpecialBody =
+    (typeof FormData !== "undefined" && init?.body instanceof FormData) ||
+    (typeof Blob !== "undefined" && init?.body instanceof Blob);
   const headers = new Headers({
-    "Content-Type": "application/json",
+    ...(!isBodylessRead && !hasSpecialBody ? { "Content-Type": "application/json" } : {}),
     ...(authorizationToken ? { Authorization: `Bearer ${authorizationToken}` } : {}),
     ...(acceptsEncryptedResponse ? { "x-indihub-accept-encrypted-response": "A256GCM" } : {}),
     ...devIdentityHeaders(auth, bearerToken),

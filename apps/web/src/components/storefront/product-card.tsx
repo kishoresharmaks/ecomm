@@ -21,6 +21,7 @@ type ProductCardProps = {
   isWishlisted?: boolean;
   isWishlistPending?: boolean;
   onWishlistToggle?: (product: ProductSummary) => Promise<void>;
+  priority?: boolean;
 };
 
 export function ProductCard({
@@ -31,6 +32,7 @@ export function ProductCard({
   isWishlisted = false,
   isWishlistPending = false,
   onWishlistToggle,
+  priority = false,
 }: ProductCardProps) {
   const market = useMarket();
   const queryClient = useQueryClient();
@@ -88,6 +90,7 @@ export function ProductCard({
             <StorefrontImage
               src={imageUrl}
               alt={product.images[0]?.altText ?? product.name}
+              priority={priority}
               sizes="(max-width: 640px) 50vw, (max-width: 768px) 50vw, (max-width: 1280px) 33vw, 280px"
               className="object-contain p-4 transition duration-500 group-hover:scale-105"
               fallbackLabel={product.category.name}

@@ -12,6 +12,7 @@ type SocketAllowRequestCallback = (error: string | null | undefined, success: bo
 export function createCorsOptions(env: NodeJS.ProcessEnv = process.env) {
   return {
     credentials: true,
+    maxAge: 86_400,
     origin(origin: string | undefined, callback: CorsOriginCallback) {
       if (!origin) {
         callback(null, true);

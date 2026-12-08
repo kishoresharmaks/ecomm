@@ -11,6 +11,7 @@ import { access, mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
 import { Prisma, RoleCode, SettingValueType } from "@indihub/database";
 import type { RequestUser } from "../auth/types/indihub-request";
+import { LocalResponseCache } from "../common/cache/local-response-cache";
 import { professionalPdfTemplateVersion } from "../documents/professional-pdf";
 import { PrismaService } from "../prisma/prisma.service";
 import { readBooleanSetting } from "../settings/setting-value-utils";
@@ -215,6 +216,8 @@ export type B2BErpExportDocumentAccess = PrivateDocumentAccess;
 
 @Injectable()
 export class StorageService {
+  private readonly settingsCache = new LocalResponseCache(4);
+
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async getReadiness() {
@@ -494,6 +497,7 @@ export class StorageService {
         }
       });
 
+      this.settingsCache.clear();
       const after = await this.adminStorageConfiguration();
       await this.prisma.client.auditLog.create({
         data: {
@@ -515,6 +519,7 @@ export class StorageService {
       where: { key: setting.key },
     });
     const savedSettingExisted = deleteResult.count > 0;
+    this.settingsCache.clear();
 
     await this.prisma.client.auditLog.create({
       data: {
@@ -1983,15 +1988,31 @@ export class StorageService {
   }
 
   private async storageSettingMap(client: StorageSettingClient = this.prisma.client) {
-    const settings = await client.setting.findMany({
-      where: {
-        key: {
-          in: storageConfigKeys,
+    if (client !== this.prisma.client) {
+      const settings = await client.setting.findMany({
+        where: {
+          key: {
+            in: storageConfigKeys,
+          },
         },
-      },
-    });
+      });
+      return new Map(settings.map((setting) => [setting.key, setting.value]));
+    }
 
-    return new Map(settings.map((setting) => [setting.key, setting.value]));
+    return this.settingsCache.getOrLoad(
+      "storage:settings",
+      { ttlMs: 120_000, staleWhileRevalidateMs: 300_000 },
+      async () => {
+        const settings = await client.setting.findMany({
+          where: {
+            key: {
+              in: storageConfigKeys,
+            },
+          },
+        });
+        return new Map(settings.map((setting) => [setting.key, setting.value]));
+      },
+    );
   }
 
   private imageKitConfigFromSettings(settingMap: StorageSettingMap): ImageKitConfig {

@@ -56,6 +56,7 @@ export function StorefrontImage({
           title={imageTitle}
           fill
           priority={priority}
+          fetchPriority={priority ? "high" : undefined}
           loading={priority ? "eager" : undefined}
           sizes={sizes}
           unoptimized={isPrivateNetworkImageSource(resolvedSrc)}
@@ -73,6 +74,7 @@ export function StorefrontImage({
         alt={alt}
         title={imageTitle}
         loading={priority ? "eager" : "lazy"}
+        fetchPriority={priority ? "high" : undefined}
         decoding="async"
         referrerPolicy="no-referrer"
         className={cn("h-full w-full object-cover", className)}
@@ -90,6 +92,7 @@ export function StorefrontImage({
           title={fallbackTitle}
           fill
           priority={priority}
+          fetchPriority={priority ? "high" : undefined}
           loading={priority ? "eager" : undefined}
           className="object-contain drop-shadow-[0_12px_24px_rgba(237,53,0,0.16)]"
           sizes={sizes}

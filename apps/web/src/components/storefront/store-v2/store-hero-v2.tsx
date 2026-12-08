@@ -109,6 +109,7 @@ export function StoreHeroV2({ store, productCount, onNotice }: StoreHeroV2Props)
                 <StorefrontImage
                   src={logoUrl}
                   alt="Store logo"
+                  priority
                   sizes="(max-width: 640px) 96px, (max-width: 768px) 128px, 144px"
                   className="h-full w-full object-cover object-center scale-[1.2] sm:scale-[1.3] transition duration-300"
                   fallbackLabel={ownerDisplayName.slice(0, 2).toUpperCase()}

@@ -65,6 +65,7 @@ export default async function StorefrontHomePage() {
       <StorefrontHome
         homePromise={homePromise}
         initialMenus={home?.menus}
+        initialCategories={home?.categories}
         serverLocation={serverLocation}
         serverLocationFingerprint={storefrontLocationFingerprint(serverLocation)}
       />

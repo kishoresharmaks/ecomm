@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactNode, Suspense } from "react";
-import type { CmsMenuItem } from "@/lib/storefront-api";
+import type { CategorySummary, CmsMenuItem } from "@/lib/storefront-api";
 import { StorefrontMaintenanceGate } from "@/components/maintenance/maintenance-mode";
 import { StorefrontFooter } from "./storefront-footer";
 import { StorefrontHeader } from "./storefront-header";
@@ -16,15 +16,17 @@ type StorefrontFrameMenus = {
 export function StorefrontFrame({
   children,
   initialMenus,
+  initialCategories,
 }: {
   children: ReactNode;
   initialMenus?: StorefrontFrameMenus | undefined;
+  initialCategories?: CategorySummary[] | undefined;
 }) {
   return (
     <StorefrontMaintenanceGate>
       <div className="flex min-h-screen flex-col bg-[#FFFCFB] text-[#1F2933]">
         <Suspense fallback={<div className="h-[160px] bg-[#FFFCFB]" />}>
-          <StorefrontHeader initialMenu={initialMenus?.header} />
+          <StorefrontHeader initialMenu={initialMenus?.header} initialCategories={initialCategories} />
         </Suspense>
         <div className="flex flex-1 flex-col pb-28 lg:pb-0">
           <main id="main-content" className="flex-1">

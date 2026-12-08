@@ -92,7 +92,13 @@ const desktopDropdownCloseDelayMs = 140;
 const desktopDropdownViewportMarginPx = 20;
 const desktopDropdownMaxWidthPx = 820;
 
-export function StorefrontHeader({ initialMenu }: { initialMenu?: CmsMenuItem[] | undefined }) {
+export function StorefrontHeader({
+  initialMenu,
+  initialCategories,
+}: {
+  initialMenu?: CmsMenuItem[] | undefined;
+  initialCategories?: CategorySummary[] | undefined;
+}) {
   const t = useTranslations("header");
   const router = useRouter();
   const pathname = usePathname();
@@ -118,9 +124,14 @@ export function StorefrontHeader({ initialMenu }: { initialMenu?: CmsMenuItem[] 
     enabled: customerAuth.enabled,
     retry: false,
   });
+  const initialRootCategories = useMemo(
+    () => (initialCategories?.length ? initialCategories.filter((category) => !category.parentId) : undefined),
+    [initialCategories],
+  );
   const categoriesQuery = useQuery({
     queryKey: ["categories"],
     queryFn: listCategories,
+    enabled: !initialRootCategories?.length,
     staleTime: staticStorefrontDataStaleMs,
     retry: false,
   });
@@ -138,7 +149,7 @@ export function StorefrontHeader({ initialMenu }: { initialMenu?: CmsMenuItem[] 
     retry: false,
   });
 
-  const categories = categoriesQuery.data ?? [];
+  const categories = categoriesQuery.data ?? initialRootCategories ?? [];
   const announcements = announcementsQuery.data ?? [];
   const cartProductCount = cartTotals(cartQuery.data).productCount;
   const wishlistCount = wishlistQuery.data?.items.length ?? 0;

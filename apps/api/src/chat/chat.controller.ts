@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Get, Header, Inject, Param, Patch, Post } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { RoleCode } from "@indihub/database";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
@@ -20,6 +20,7 @@ export class ChatController {
 
   @Public()
   @Get("config")
+  @Header("Cache-Control", "public, max-age=30, stale-while-revalidate=60")
   @ApiOperation({ summary: "Read public support chat availability." })
   getConfig() {
     return this.settingsService.getChatSupportConfig();

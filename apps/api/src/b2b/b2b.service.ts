@@ -1644,24 +1644,26 @@ export class B2BService {
       ...(query.dateFrom || query.dateTo ? { submittedAt } : {}),
     };
 
-    const items = await this.prisma.client.b2BPaymentProof.findMany({
-      where,
-      include: {
-        submittedBy: true,
-        reviewedBy: true,
-        order: {
-          include: {
-            businessBuyer: { include: { user: true } },
-            seller: { include: { user: true } },
-            product: true,
+    const [items, total] = await Promise.all([
+      this.prisma.client.b2BPaymentProof.findMany({
+        where,
+        include: {
+          submittedBy: true,
+          reviewedBy: true,
+          order: {
+            include: {
+              businessBuyer: { include: { user: true } },
+              seller: { include: { user: true } },
+              product: true,
+            },
           },
         },
-      },
-      orderBy: { submittedAt: "desc" },
-      skip,
-      take,
-    });
-    const total = await this.prisma.client.b2BPaymentProof.count({ where });
+        orderBy: { submittedAt: "desc" },
+        skip,
+        take,
+      }),
+      this.prisma.client.b2BPaymentProof.count({ where }),
+    ]);
 
     return { items, total, page, limit: take };
   }
@@ -2480,20 +2482,22 @@ export class B2BService {
     }
 
     const { page, skip, take } = paginationFromQuery(query);
-    const items = await this.prisma.client.businessBuyer.findMany({
-      where,
-      include: {
-        user: true,
-        addresses: true,
-        _count: {
-          select: { enquiries: true },
+    const [items, total] = await Promise.all([
+      this.prisma.client.businessBuyer.findMany({
+        where,
+        include: {
+          user: true,
+          addresses: true,
+          _count: {
+            select: { enquiries: true },
+          },
         },
-      },
-      orderBy: createdAtCursorOrderBy(),
-      skip,
-      take,
-    });
-    const total = await this.prisma.client.businessBuyer.count({ where });
+        orderBy: createdAtCursorOrderBy(),
+        skip,
+        take,
+      }),
+      this.prisma.client.businessBuyer.count({ where }),
+    ]);
 
     return { items, total, page, limit: take };
   }

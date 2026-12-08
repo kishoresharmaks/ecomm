@@ -258,6 +258,30 @@ describe("indihubFetch", () => {
       vi.unstubAllEnvs();
     }
   });
+
+  it("omits content-type on bodyless GET requests to avoid CORS preflights while keeping JSON content-type on POST", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+        )
+      );
+
+    await indihubFetch("/api/categories");
+    await indihubFetch("/api/cart", {
+      method: "POST",
+      body: JSON.stringify({ productId: "prod_1" })
+    });
+
+    const getHeaders = new Headers((fetchMock.mock.calls[0]?.[1] as RequestInit).headers);
+    const postHeaders = new Headers((fetchMock.mock.calls[1]?.[1] as RequestInit).headers);
+    expect(getHeaders.has("content-type")).toBe(false);
+    expect(postHeaders.get("content-type")).toBe("application/json");
+  });
 });
 
 async function encryptedEnvelope(bearerToken: string, payload: unknown) {

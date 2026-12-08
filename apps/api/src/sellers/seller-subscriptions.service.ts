@@ -25,6 +25,7 @@ import { paginationFromQuery } from "../common/pagination";
 import { PrismaService } from "../prisma/prisma.service";
 import { readBooleanSetting } from "../settings/setting-value-utils";
 import type { RequestUser } from "../auth/types/indihub-request";
+import { LocalResponseCache } from "../common/cache/local-response-cache";
 import {
   AssignSellerSubscriptionDto,
   CreateSellerSubscriptionPlanDto,
@@ -87,26 +88,34 @@ const sellerSubscriptionGraceDays = 7;
 
 @Injectable()
 export class SellerSubscriptionsService {
+  private readonly publicPlansCache = new LocalResponseCache(8);
+
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async listPublicPlans(audience: SellerSubscriptionPlanAudience = SellerSubscriptionPlanAudience.RETAIL) {
     const scopedAudience = this.normalizePlanAudience(audience);
-    const items = await this.prisma.client.sellerSubscriptionPlan.findMany({
-      where: {
-        isActive: true,
-        audience: { in: this.audienceMatch(scopedAudience) },
-      },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    });
+    return this.publicPlansCache.getOrLoad(
+      `seller:subscription-plans:${scopedAudience}`,
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      async () => {
+        const items = await this.prisma.client.sellerSubscriptionPlan.findMany({
+          where: {
+            isActive: true,
+            audience: { in: this.audienceMatch(scopedAudience) },
+          },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+        });
 
-    return {
-      items,
-      defaultPlanId:
-        items.find((plan) => plan.isDefault && plan.audience === scopedAudience)?.id ??
-        items.find((plan) => plan.isDefault && plan.audience === SellerSubscriptionPlanAudience.ALL)?.id ??
-        items[0]?.id ??
-        null,
-    };
+        return {
+          items,
+          defaultPlanId:
+            items.find((plan) => plan.isDefault && plan.audience === scopedAudience)?.id ??
+            items.find((plan) => plan.isDefault && plan.audience === SellerSubscriptionPlanAudience.ALL)?.id ??
+            items[0]?.id ??
+            null,
+        };
+      },
+    );
   }
 
   async listAdminSubscribedSellers(query: AdminSubscribedSellersQueryDto) {
@@ -211,6 +220,7 @@ export class SellerSubscriptionsService {
       return plan;
     });
 
+    this.publicPlansCache.clear();
     return plan;
   }
 
@@ -252,6 +262,7 @@ export class SellerSubscriptionsService {
       return plan;
     });
 
+    this.publicPlansCache.clear();
     return plan;
   }
 
@@ -291,6 +302,7 @@ export class SellerSubscriptionsService {
       return plan;
     });
 
+    this.publicPlansCache.clear();
     return plan;
   }
 
