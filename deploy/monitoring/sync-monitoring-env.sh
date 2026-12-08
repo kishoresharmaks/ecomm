@@ -54,7 +54,7 @@ smtp_host = src.get("GF_SMTP_HOST", "").strip() or prev.get("GF_SMTP_HOST", "").
 smtp_user = src.get("GF_SMTP_USER", "").strip() or prev.get("GF_SMTP_USER", "").strip()
 smtp_pass = src.get("GF_SMTP_PASSWORD", "").strip() or prev.get("GF_SMTP_PASSWORD", "").strip()
 smtp_from_addr = src.get("GF_SMTP_FROM_ADDRESS", "").strip() or prev.get("GF_SMTP_FROM_ADDRESS", "").strip() or "no-reply@1handindia.com"
-smtp_from_name = src.get("GF_SMTP_FROM_NAME", "").strip() or prev.get("GF_SMTP_FROM_NAME", "").strip() or "1HandIndia Monitoring"
+smtp_from_name = (src.get("GF_SMTP_FROM_NAME", "").strip() or prev.get("GF_SMTP_FROM_NAME", "").strip() or "1HandIndia-Alerts").replace(" ", "-")
 smtp_tls = src.get("GF_SMTP_STARTTLS_POLICY", "").strip() or prev.get("GF_SMTP_STARTTLS_POLICY", "").strip() or "MandatoryStartTLS"
 
 lines = [
