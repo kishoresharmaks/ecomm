@@ -7,6 +7,6 @@ contactPoints:
       - uid: indihub-ops-email
         type: email
         settings:
-          addresses: vsgroupstn@gmail.com
+          addresses: vsgroupstn@gmail.com;krishkishoreks@gmail.com
           singleEmail: true
         disableResolveMessage: false
