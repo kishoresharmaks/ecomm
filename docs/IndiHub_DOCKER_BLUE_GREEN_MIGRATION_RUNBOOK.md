@@ -387,8 +387,20 @@ pm2 list
 
 ## 7. Future Zero-Downtime Blue/Green Deployments
 
-After initial cutover, every release alternates automatically between `blue` (`3005`/`4001`) and `green` (`3006`/`4002`):
+After initial cutover, every release alternates automatically between `blue` (`3005`/`4001`) and `green` (`3006`/`4002`).
 
+**Single-command updater & deployer (recommended):**
+```bash
+cd /var/www/indihub
+bash scripts/deploy/update-and-deploy.sh
+```
+This single wrapper handles `.env.production` backup, `git pull --ff-only`, Prisma migration status verification (requiring backup + approval before applying migrations), `deploy-blue-green.sh --with-worker --prune-static-days 7`, and post-deploy verification. Common flags:
+- `--edit-env`: back up `.env.production` and open it in `$EDITOR`/`nano` before pulling & rebuilding.
+- `--env-only`: edit `.env.production` and rotate slots without `git pull` or migration checks.
+- `--migrate`: if pending Prisma migrations exist, automatically take a verified `pg_dump -Fc` backup first and apply them during deploy.
+- `--dry-run`: preview every planned action without modifying env, git, DB, Nginx, or containers.
+
+**Direct Blue/Green script (without git/env wrapper):**
 ```bash
 cd /var/www/indihub
 git pull origin main
