@@ -61,6 +61,7 @@ const nextConfig = {
     minimumCacheTTL: 2592000,
     imageSizes: [16, 32, 48, 64, 96, 128, 200, 256, 320, 384],
   },
+  serverExternalPackages: ["exceljs", "unzipper"],
   transpilePackages: [
     "@indihub/config",
     "@indihub/shared-types",

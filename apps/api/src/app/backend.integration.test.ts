@@ -52,6 +52,7 @@ import {
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { hashAdminPassword } from "../auth/admin-password";
+import { isPhoneNumberLike } from "../common/privacy-sanitizer";
 import { PrismaService } from "../prisma/prisma.service";
 import { AppModule } from "./app.module";
 
@@ -128,7 +129,7 @@ integrationDescribe("1HandIndia backend integration", () => {
       .post("/api/admin/auth/login")
       .send({ email: adminEmail, password: adminPassword })
       .expect(201);
-    adminSessionHeader = bearerAuthHeader(adminLogin.body.token as string);
+    adminSessionHeader = adminSessionCookieHeader(adminLogin);
   }, 120000);
 
   afterAll(async () => {
@@ -162,9 +163,27 @@ integrationDescribe("1HandIndia backend integration", () => {
       .expect(200);
   }
 
+  async function getCustomerHandoverPin(orderNumber: string, userId = data.customerUser.id) {
+    const customerOrder = await request(app.getHttpServer())
+      .get(`/api/account/orders/${orderNumber}`)
+      .set(authHeader(userId))
+      .expect(200);
+    const pin = (customerOrder.body.deliveryDetail as { handoverPin?: unknown } | null)?.handoverPin;
+    expect(typeof pin).toBe("string");
+    expect(String(pin)).toMatch(/^\d{4}$/);
+    return String(pin);
+  }
+
   it("keeps health public and blocks admin routes without the admin role", async () => {
     const health = await request(app.getHttpServer()).get("/api/health").expect(200);
-    expect(health.body).toMatchObject({ ok: true, service: "indihub-api" });
+    expect(health.body).toMatchObject({ ok: true, status: "live" });
+    expect(health.body.service).toBeUndefined();
+
+    const adminHealth = await request(app.getHttpServer())
+      .get("/api/health")
+      .set(adminSessionHeader)
+      .expect(200);
+    expect(adminHealth.body).toMatchObject({ ok: true, service: "indihub-api" });
 
     await request(app.getHttpServer()).get("/api/admin/dashboard").expect(401);
     await request(app.getHttpServer())
@@ -192,7 +211,7 @@ integrationDescribe("1HandIndia backend integration", () => {
       .post("/api/admin/auth/login")
       .send({ email: financeEmail, password: financePassword })
       .expect(201);
-    const financeSessionHeader = bearerAuthHeader(financeLogin.body.token as string);
+    const financeSessionHeader = adminSessionCookieHeader(financeLogin);
 
     const session = await request(app.getHttpServer())
       .get("/api/admin/auth/me")
@@ -310,7 +329,7 @@ integrationDescribe("1HandIndia backend integration", () => {
       .post("/api/admin/auth/login")
       .send({ email: financeEmail, password: financePassword })
       .expect(201);
-    const financeSessionHeader = bearerAuthHeader(financeLogin.body.token as string);
+    const financeSessionHeader = adminSessionCookieHeader(financeLogin);
     const collections = await request(app.getHttpServer())
       .get(
         `/api/admin/finance/payment-collections?provider=BANK_TRANSFER&search=${encodeURIComponent(order.body.orderNumber as string)}`,
@@ -2105,7 +2124,7 @@ integrationDescribe("1HandIndia backend integration", () => {
     let orderNumber: string | undefined;
     let localRateCardId: string | undefined;
     let courierRateCardId: string | undefined;
-    const courierProviderCode = "IH_E2E_COURIER";
+    const courierProviderCode = "AAA_IH_E2E_COURIER";
     const previousCourierProvider = await prisma.courierProviderSetting.findUnique({
       where: { providerCode: courierProviderCode },
     });
@@ -2295,7 +2314,9 @@ integrationDescribe("1HandIndia backend integration", () => {
         orderStatus: OrderStatus.PROCESSING,
         deliveryStatus: DeliveryStatus.PACKED,
         deliveryDetail: {
-          deliveryPartnerUserId: data.deliveryPartnerUser.id,
+          deliveryPartner: expect.objectContaining({
+            id: data.deliveryPartnerUser.id,
+          }),
           assignmentStatus: DeliveryAssignmentStatus.ASSIGNED,
           status: DeliveryStatus.PACKED,
         },
@@ -2373,11 +2394,13 @@ integrationDescribe("1HandIndia backend integration", () => {
         deliveryStatus: DeliveryStatus.IN_TRANSIT,
       });
 
+      const handoverPin = await getCustomerHandoverPin(orderNumber);
       const delivered = await request(app.getHttpServer())
         .patch(`/api/delivery/orders/${orderNumber}/delivery`)
         .set(authHeader(data.deliveryPartnerUser.id))
         .send({
           status: DeliveryStatus.DELIVERED,
+          handoverPin,
           deliveryNote: "Delivered successfully.",
           receiverName: "1HandIndia Route Customer",
           proofNote: "Customer confirmed delivery at doorstep.",
@@ -3351,11 +3374,13 @@ integrationDescribe("1HandIndia backend integration", () => {
         },
       });
 
+      const handoverPin = await getCustomerHandoverPin(orderNumber);
       const delivered = await request(app.getHttpServer())
         .patch(`/api/delivery/orders/${orderNumber}/delivery`)
         .set(authHeader(data.deliveryPartnerUser.id))
         .send({
           status: DeliveryStatus.DELIVERED,
+          handoverPin,
           deliveryNote: "Delivered and COD collected.",
           codCollected: true,
           codCollectedAmountPaise: 12000,
@@ -5918,8 +5943,10 @@ integrationDescribe("1HandIndia backend integration", () => {
       .expect(200);
     expect(sitemap.body.entries).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ path: "/seller/register", source: "seller_landing" }),
-        expect.objectContaining({ path: "/b2b/register", source: "b2b_landing" }),
+        expect.objectContaining({ path: "/seller", source: "seller_landing" }),
+        expect.objectContaining({ path: "/seller/register", source: "seller_register" }),
+        expect.objectContaining({ path: "/b2b", source: "b2b_landing" }),
+        expect.objectContaining({ path: "/b2b/register", source: "b2b_register" }),
         expect.objectContaining({ path: "/contact", source: "support_landing" }),
         expect.objectContaining({ path: `/products/${data.product.slug}`, source: "product" }),
         expect.objectContaining({ path: `/categories/${data.category.slug}`, source: "category" }),
@@ -6271,6 +6298,12 @@ integrationDescribe("1HandIndia backend integration", () => {
       .get("/api/storage/configuration")
       .set(authHeader(data.sellerUser.id))
       .expect(401);
+
+    await prisma.setting.deleteMany({
+      where: {
+        OR: [{ group: "storage" }, { group: "maintenance" }, { key: { startsWith: `${runId}.` } }],
+      },
+    });
   });
 });
 
@@ -6278,8 +6311,20 @@ function authHeader(userId: string) {
   return { "x-indihub-user-id": userId };
 }
 
-function bearerAuthHeader(token: string) {
-  return { Authorization: `Bearer ${token}` };
+function adminSessionCookieHeader(loginResponse: object) {
+  const setCookieHeader = (loginResponse as { headers?: Record<string, unknown> }).headers?.["set-cookie"];
+  const cookies = Array.isArray(setCookieHeader)
+    ? setCookieHeader.map(String)
+    : setCookieHeader
+      ? [String(setCookieHeader)]
+      : [];
+  const sessionCookie = cookies.find((entry) => entry.startsWith("indihub_admin_session="));
+  expect(sessionCookie).toBeTruthy();
+  const cookiePair = sessionCookie!.split(";")[0]!;
+  return {
+    Cookie: cookiePair,
+    Origin: "http://localhost:3000",
+  };
 }
 
 function parseDeliveryTrackingReference(value: string) {
@@ -7074,14 +7119,15 @@ function expectPublicStorePayloadSafe(value: unknown) {
   ]);
 
   if (store.profile !== null && store.profile !== undefined) {
-    expectNoProperties(expectRecord(store.profile), [
+    const profile = expectRecord(store.profile);
+    expectNoProperties(profile, [
       "id",
       "sellerId",
-      "contactName",
       "contactPhone",
       "contactEmail",
       "updatedAt",
     ]);
+    expectSanitizedPublicDisplayName(profile.contactName);
   }
 
   const addresses = store.addresses;
@@ -7104,20 +7150,36 @@ function expectPublicStorePayloadSafe(value: unknown) {
   }
 }
 
+function expectSanitizedPublicDisplayName(value: unknown) {
+  if (value === null || value === undefined) {
+    return;
+  }
+  expect(typeof value).toBe("string");
+  expect(value).not.toMatch(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/);
+  expect(isPhoneNumberLike(String(value))).toBe(false);
+}
+
 function expectPublicProductSellerPayloadSafe(value: unknown) {
   const seller = expectRecord(value);
-  expectNoProperties(seller, ["userId", "user", "status", "approvalStatus", "subscriptionPlan"]);
+  expectNoProperties(seller, ["userId", "status", "approvalStatus", "subscriptionPlan"]);
+
+  if (seller.user !== null && seller.user !== undefined) {
+    const user = expectRecord(seller.user);
+    expect(Object.keys(user)).toEqual(["fullName"]);
+    expectSanitizedPublicDisplayName(user.fullName);
+  }
 
   if (seller.profile !== null && seller.profile !== undefined) {
-    expectNoProperties(expectRecord(seller.profile), [
+    const profile = expectRecord(seller.profile);
+    expectNoProperties(profile, [
       "id",
       "sellerId",
-      "contactName",
       "contactPhone",
       "contactEmail",
       "createdAt",
       "updatedAt",
     ]);
+    expectSanitizedPublicDisplayName(profile.contactName);
   }
 }
 

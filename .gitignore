@@ -48,6 +48,7 @@ pnpm-debug.log*
 .agents/
 .claude/
 .codex/
+skills-lock.json
 .codex-dev-logs/
 .codex-run/
 .codex-screenshots/

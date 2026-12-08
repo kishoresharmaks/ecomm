@@ -736,6 +736,23 @@ export class OrdersService {
           ]
         : (cart?.items ?? []);
 
+      // Acquire FOR UPDATE locks in deterministic ID order before creating order rows
+      // (orderItem inserts take FOR KEY SHARE on product_variants) to serialize concurrent stock checks cleanly.
+      const variantLockIds = Array.from(
+        new Set(checkoutItems.map((item) => item.productVariantId)),
+      ).sort();
+      if (variantLockIds.length > 0) {
+        await tx.$queryRaw`
+          SELECT "id"
+          FROM "product_variants"
+          WHERE "id" IN (${Prisma.join(
+            variantLockIds.map((variantId) => Prisma.sql`${variantId}::uuid`),
+          )})
+          ORDER BY "id" ASC
+          FOR UPDATE
+        `;
+      }
+
       for (const item of checkoutItems) {
         const variant = await tx.productVariant.findFirst({
           where: {
