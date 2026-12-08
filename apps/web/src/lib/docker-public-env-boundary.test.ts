@@ -95,6 +95,8 @@ describe("Docker public web environment boundary", () => {
     expect(composeMonitoring).toContain("--web.listen-address=127.0.0.1:9115");
     expect(composeMonitoring).toContain('GF_SERVER_HTTP_ADDR: "127.0.0.1"');
     expect(composeMonitoring).toContain('GF_SERVER_HTTP_PORT: "3040"');
+    expect(composeMonitoring).toContain('GF_SERVER_DOMAIN: "grafana.1handindia.com"');
+    expect(composeMonitoring).toContain('GF_SERVER_ROOT_URL: "https://grafana.1handindia.com"');
     expect(composeMonitoring).toContain('GF_AUTH_ANONYMOUS_ENABLED: "false"');
     expect(composeMonitoring).toContain('GF_USERS_ALLOW_SIGN_UP: "false"');
     expect(composeMonitoring).not.toContain("GF_SECURITY_ADMIN_PASSWORD:");
