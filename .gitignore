@@ -67,6 +67,7 @@ skills-lock.json
 /_tmp_*
 .qa-screenshots/
 /apps/worker/storage/
+/shared/
 /outputs/
 /overview.md
 storage/private/

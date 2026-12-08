@@ -27,6 +27,8 @@ describe("Docker public web environment boundary", () => {
       "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY",
       "SENTRY_AUTH_TOKEN",
       "ADMIN_SESSION_SECRET",
+      "REDIS_PASSWORD",
+      "REDIS_URL",
     ];
     for (const secretName of forbiddenBuildArgs) {
       expect(dockerfileWeb).not.toContain(`ARG ${secretName}`);
@@ -70,6 +72,11 @@ describe("Docker public web environment boundary", () => {
     expect(composeProd).toContain("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}");
     expect(composeProd).toContain("NEXT_DEPLOYMENT_ID: ${NEXT_DEPLOYMENT_ID:-}");
     expect(composeProd).toContain("network: ${DOCKER_BUILD_NETWORK:-default}");
+    expect(composeProd).toContain('profiles: ["redis"]');
+    expect(composeProd).toContain("container_name: indihub-redis");
+    expect(composeProd).toContain("bind 127.0.0.1");
+    expect(composeProd).toContain("maxmemory-policy noeviction");
+    expect(dockerignore).toContain("shared");
     expect(deployScript).toContain("X-Forwarded-Proto: https");
     expect(deployScript).toContain('[[ "$status_primary" == "200" ]] && [[ "$status_proxy" == "200" ]]');
   });

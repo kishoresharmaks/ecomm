@@ -161,3 +161,32 @@ services:
       WORKER_KEEP_ALIVE: "true"
       PG_POOL_MAX: "${WORKER_PG_POOL_MAX:-6}"
       INTERNAL_API_URL: ${WORKER_INTERNAL_API_URL:-http://127.0.0.1:4099}
+
+  # --- Persistent Local Redis (profile "redis", stays running across blue/green swaps) ---
+  redis:
+    <<: *common-config
+    profiles: ["redis"]
+    container_name: indihub-redis
+    image: ${INDIHUB_REDIS_IMAGE:-redis:7-alpine}
+    mem_limit: 640m
+    volumes:
+      - ${INDIHUB_REDIS_DATA_DIR:-./shared/redis-data}:/data
+    command:
+      - sh
+      - -ec
+      - >-
+        conf="/tmp/redis-prod.conf";
+        umask 077;
+        printf 'bind 127.0.0.1\nport %s\ndir /data\nappendonly yes\nappendfsync everysec\nmaxmemory %s\nmaxmemory-policy noeviction\nsave 300 100\nsave 60 10000\n' "$${REDIS_PORT:-6379}" "$${REDIS_MAXMEMORY:-512mb}" > "$$conf";
+        if [ -n "$${REDIS_PASSWORD:-}" ]; then
+          printf 'requirepass %s\n' "$${REDIS_PASSWORD}" >> "$$conf";
+        fi;
+        exec redis-server "$$conf"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - if [ -n "$${REDIS_PASSWORD:-}" ]; then REDISCLI_AUTH="$${REDIS_PASSWORD}" redis-cli -h 127.0.0.1 -p "$${REDIS_PORT:-6379}" ping; else redis-cli -h 127.0.0.1 -p "$${REDIS_PORT:-6379}" ping; fi | grep -q PONG
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

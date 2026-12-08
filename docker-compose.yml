@@ -53,3 +53,34 @@ services:
     env_file:
       - path: .env
         required: false
+
+  redis:
+    profiles: ["redis"]
+    image: redis:7-alpine
+    network_mode: "host"
+    user: "1001:1001"
+    restart: unless-stopped
+    volumes:
+      - ./shared/redis-data:/data
+    env_file:
+      - path: .env
+        required: false
+    command:
+      - sh
+      - -ec
+      - >-
+        conf="/tmp/redis-dev.conf";
+        umask 077;
+        printf 'bind 127.0.0.1\nport %s\ndir /data\nappendonly yes\nappendfsync everysec\nmaxmemory %s\nmaxmemory-policy noeviction\n' "$${REDIS_PORT:-6379}" "$${REDIS_MAXMEMORY:-512mb}" > "$$conf";
+        if [ -n "$${REDIS_PASSWORD:-}" ]; then
+          printf 'requirepass %s\n' "$${REDIS_PASSWORD}" >> "$$conf";
+        fi;
+        exec redis-server "$$conf"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - if [ -n "$${REDIS_PASSWORD:-}" ]; then REDISCLI_AUTH="$${REDIS_PASSWORD}" redis-cli -h 127.0.0.1 -p "$${REDIS_PORT:-6379}" ping; else redis-cli -h 127.0.0.1 -p "$${REDIS_PORT:-6379}" ping; fi | grep -q PONG
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

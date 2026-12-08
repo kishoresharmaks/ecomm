@@ -14,6 +14,7 @@ apps/*/.env
 apps/*/.env.*
 storage
 apps/api/storage
+shared
 outputs
 test-results
 docs/ui-screen-images
