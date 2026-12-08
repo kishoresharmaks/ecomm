@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { JsonLd } from "@/components/seo/json-ld";
 import { ProductListingClient } from "@/components/storefront/product-listing-client";
-import { buildBreadcrumbJsonLd, metadataFromSeo, categorySeoData } from "@/lib/seo";
+import { buildBreadcrumbJsonLd, metadataFromSeo, categorySeoData, safeData } from "@/lib/seo";
+import { listProducts } from "@/lib/storefront-api";
 
 type CategoryProductsPageProps = { params: Promise<{ slug: string }> };
 
@@ -27,6 +28,9 @@ export async function generateMetadata({ params }: CategoryProductsPageProps): P
 export default async function CategoryProductsPage({ params }: CategoryProductsPageProps) {
   const { slug } = await params;
   const { category } = await categorySeoData(slug);
+  const initialProducts = category?.id
+    ? await safeData(() => listProducts({ categoryId: category.id, limit: 24 }))
+    : null;
 
   return (
     <>
@@ -39,7 +43,12 @@ export default async function CategoryProductsPage({ params }: CategoryProductsP
           ])}
         />
       ) : null}
-      <ProductListingClient mode="category" categorySlug={slug} />
+      <ProductListingClient
+        mode="category"
+        categorySlug={slug}
+        initialCategory={category}
+        initialProducts={initialProducts}
+      />
     </>
   );
 }

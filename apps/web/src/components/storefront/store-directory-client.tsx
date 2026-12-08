@@ -3,7 +3,7 @@
 import { RefreshCw, Store } from "lucide-react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button, SectionHeading } from "@indihub/ui";
-import { listStorePage, type StoreProfile } from "@/lib/storefront-api";
+import { listStorePage, type StorePage, type StoreProfile } from "@/lib/storefront-api";
 import { useStorefrontLocation } from "./storefront-location-context";
 import { StorefrontFrame } from "./storefront-frame";
 import { StorefrontStoreCard } from "./storefront-store-card";
@@ -21,25 +21,45 @@ import {
   splitStoresByLocationMatch,
 } from "./storefront-location-utils";
 
-export function StoreDirectoryClient() {
+export function StoreDirectoryClient({
+  initialStorePage,
+  initialLocationKey = "",
+}: {
+  initialStorePage?: StorePage | null | undefined;
+  initialLocationKey?: string;
+} = {}) {
   const storefrontLocation = useStorefrontLocation();
+  const locationParts = [
+    storefrontLocation.activeLocation?.countryCode ?? "",
+    storefrontLocation.activeLocation?.stateCode ?? "",
+    storefrontLocation.activeLocation?.cityCode ?? "",
+    storefrontLocation.activeLocation?.localAreaCode ?? "",
+    storefrontLocation.activeLocation?.pincode ?? "",
+  ];
+  const currentLocationKey = locationParts.join("|");
+  const matchesInitialLocation = Boolean(initialStorePage && currentLocationKey === initialLocationKey);
   const storesQuery = useInfiniteQuery({
     queryKey: [
       "stores",
-      storefrontLocation.activeLocation?.countryCode ?? "",
-      storefrontLocation.activeLocation?.stateCode ?? "",
-      storefrontLocation.activeLocation?.cityCode ?? "",
-      storefrontLocation.activeLocation?.localAreaCode ?? "",
-      storefrontLocation.activeLocation?.pincode ?? "",
+      ...locationParts,
     ],
     queryFn: ({ pageParam }) =>
       listStorePage({
         ...browsingLocationQuery(storefrontLocation.activeLocation, 24),
         page: pageParam,
       }),
+    ...(matchesInitialLocation && initialStorePage
+      ? {
+          initialData: {
+            pages: [initialStorePage],
+            pageParams: [1],
+          },
+        }
+      : {}),
     initialPageParam: 1,
     getNextPageParam: (lastPage) =>
       lastPage.pageInfo.hasNextPage ? lastPage.pageInfo.page + 1 : undefined,
+    staleTime: 60_000,
     retry: false
   });
   const stores = storesQuery.data?.pages.flatMap((page) => page.items) ?? [];

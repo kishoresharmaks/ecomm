@@ -87,7 +87,7 @@ export function StorefrontSearchClient({ initialSearch = "" }: { initialSearch?:
     setSubmittedSearch(initialSearch.trim());
   }, [initialSearch]);
   const categoriesQuery = useQuery({
-    queryKey: ["categories", "search-filters"],
+    queryKey: ["categories"],
     queryFn: listCategories,
     staleTime: 5 * 60 * 1000,
   });

@@ -3,8 +3,8 @@ import { cookies } from "next/headers";
 import { JsonLd } from "@/components/seo/json-ld";
 import { StoreProfileClient } from "@/components/storefront/store-profile-client";
 import { StoreProfileClientV2 } from "@/components/storefront/store-v2/store-profile-client-v2";
-import { buildBreadcrumbJsonLd, buildStoreJsonLd, metadataFromSeo, storeSeoData } from "@/lib/seo";
-import { getThemeSettings } from "@/lib/storefront-api";
+import { buildBreadcrumbJsonLd, buildStoreJsonLd, metadataFromSeo, safeData, storeSeoData } from "@/lib/seo";
+import { getThemeSettings, listProducts } from "@/lib/storefront-api";
 import { indihubFetch } from "@/lib/api";
 
 type StoreProfilePageProps = {
@@ -96,6 +96,9 @@ export default async function StoreProfilePage({ params, searchParams }: StorePr
     storeSeoData(slug),
     resolveStoreTheme(previewTheme),
   ]);
+  const initialProducts = store?.id
+    ? await safeData(() => listProducts({ sellerId: store.id, limit: activeTheme === "V2" ? 100 : 24 }))
+    : null;
 
   return (
     <>
@@ -113,9 +116,9 @@ export default async function StoreProfilePage({ params, searchParams }: StorePr
       ) : null}
 
       {activeTheme === "V2" ? (
-        <StoreProfileClientV2 slug={slug} initialStore={store} />
+        <StoreProfileClientV2 slug={slug} initialStore={store} initialProducts={initialProducts} />
       ) : (
-        <StoreProfileClient slug={slug} initialStore={store} />
+        <StoreProfileClient slug={slug} initialStore={store} initialProducts={initialProducts} />
       )}
     </>
   );

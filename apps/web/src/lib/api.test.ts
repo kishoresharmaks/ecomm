@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   adminCookieSessionMarker,
+  apiBaseUrl,
   downloadAuthenticatedBlob,
   IndihubApiError,
   indihubFetch,
   indihubFetchBlob,
   requestTimedOutMessage,
+  serverApiBaseUrl,
   userFacingApiErrorMessage,
   userSessionExpiredMessage,
   isAbortError,
@@ -240,6 +242,20 @@ describe("indihubFetch", () => {
       expect(revokeObjectURL).toHaveBeenCalledWith("blob:download-url");
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("uses INTERNAL_API_URL on the server when configured and keeps public apiBaseUrl in the browser", () => {
+    vi.stubEnv("INTERNAL_API_URL", "http://127.0.0.1:4002/");
+
+    try {
+      expect(serverApiBaseUrl()).toBe("http://127.0.0.1:4002");
+
+      vi.stubGlobal("window", {} as Window & typeof globalThis);
+      expect(serverApiBaseUrl()).toBe(apiBaseUrl);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
     }
   });
 });

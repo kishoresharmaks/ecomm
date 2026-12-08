@@ -16,6 +16,8 @@ import {
   listStorefrontDeals,
   getCart,
   primaryVariant,
+  type CategorySummary,
+  type PaginatedProducts,
   type ProductSummary
 } from "@/lib/storefront-api";
 import { listPublicServices } from "@/lib/service-marketplace-api";
@@ -39,9 +41,19 @@ type ProductListingClientProps = {
   mode: "categories" | "category" | "search" | "deals";
   categorySlug?: string;
   initialSearch?: string;
+  initialCategories?: CategorySummary[] | undefined;
+  initialCategory?: CategorySummary | null | undefined;
+  initialProducts?: PaginatedProducts | null | undefined;
 };
 
-export function ProductListingClient({ mode, categorySlug, initialSearch = "" }: ProductListingClientProps) {
+export function ProductListingClient({
+  mode,
+  categorySlug,
+  initialSearch = "",
+  initialCategories,
+  initialCategory,
+  initialProducts,
+}: ProductListingClientProps) {
   const queryClient = useQueryClient();
   const customerAuth = useCustomerAuth();
   const storefrontLocation = useStorefrontLocation();
@@ -53,7 +65,10 @@ export function ProductListingClient({ mode, categorySlug, initialSearch = "" }:
 
   const categoriesQuery = useQuery({
     queryKey: ["categories"],
-    queryFn: listCategories
+    queryFn: listCategories,
+    initialData: initialCategories,
+    enabled: mode === "categories",
+    staleTime: 5 * 60 * 1000,
   });
   const cartQuery = useQuery({
     queryKey: ["cart", customerAuth.authKey],
@@ -66,7 +81,9 @@ export function ProductListingClient({ mode, categorySlug, initialSearch = "" }:
   const categoryQuery = useQuery({
     queryKey: ["category", categorySlug],
     queryFn: () => getCategory(categorySlug ?? ""),
-    enabled: Boolean(categorySlug)
+    initialData: initialCategory ?? undefined,
+    enabled: Boolean(categorySlug),
+    staleTime: 60_000,
   });
   const categoryId = categoryQuery.data?.id;
   const productsQuery = useQuery({
@@ -80,6 +97,8 @@ export function ProductListingClient({ mode, categorySlug, initialSearch = "" }:
 
       return mode === "deals" ? listStorefrontDeals(query) : listProducts(query);
     },
+    initialData: submittedSearch === initialSearch && initialProducts ? initialProducts : undefined,
+    staleTime: 60_000,
     enabled: mode !== "categories" && !isSearchMode && (mode !== "category" || Boolean(categoryId))
   });
   const servicesQuery = useQuery({

@@ -13,6 +13,7 @@ import {
   listProducts,
   listSellerReviews,
   primaryVariant,
+  type PaginatedProducts,
   type ProductSummary,
   type StoreProfile,
 } from "@/lib/storefront-api";
@@ -32,9 +33,10 @@ import { StoreReviewsV2 } from "./store-reviews-v2";
 type StoreProfileClientV2Props = {
   slug: string;
   initialStore?: StoreProfile | null;
+  initialProducts?: PaginatedProducts | null;
 };
 
-export function StoreProfileClientV2({ slug, initialStore }: StoreProfileClientV2Props) {
+export function StoreProfileClientV2({ slug, initialStore, initialProducts }: StoreProfileClientV2Props) {
   const queryClient = useQueryClient();
   const customerAuth = useCustomerAuth();
   const wishlist = useStorefrontWishlist();
@@ -68,6 +70,7 @@ export function StoreProfileClientV2({ slug, initialStore }: StoreProfileClientV
     queryKey: ["store-profile", slug],
     queryFn: () => getStoreProfile(slug),
     initialData: initialStore ?? undefined,
+    staleTime: 60_000,
     retry: false,
   });
 
@@ -76,6 +79,8 @@ export function StoreProfileClientV2({ slug, initialStore }: StoreProfileClientV
   const productsQuery = useQuery({
     queryKey: ["products", "store", storeId],
     queryFn: () => listProducts({ sellerId: storeId ?? "", limit: 100 }),
+    initialData: initialProducts ?? undefined,
+    staleTime: 60_000,
     enabled: Boolean(storeId),
   });
 

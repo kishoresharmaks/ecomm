@@ -1,7 +1,14 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { JsonLd } from "@/components/seo/json-ld";
 import { StoreDirectoryClient } from "@/components/storefront/store-directory-client";
-import { buildBreadcrumbJsonLd, metadataFromSeo, resolveSeoEntry } from "@/lib/seo";
+import {
+  browsingLocationQuery,
+  parseStorefrontLocationCookie,
+  storefrontLocationCookieName,
+} from "@/components/storefront/storefront-location-utils";
+import { buildBreadcrumbJsonLd, metadataFromSeo, resolveSeoEntry, safeData } from "@/lib/seo";
+import { listStorePage } from "@/lib/storefront-api";
 
 export async function generateMetadata(): Promise<Metadata> {
   const seo = await resolveSeoEntry({ entityType: "CUSTOM_ROUTE", routePath: "/stores" });
@@ -12,11 +19,32 @@ export async function generateMetadata(): Promise<Metadata> {
   });
 }
 
-export default function StoreDirectoryPage() {
+export default async function StoreDirectoryPage() {
+  const cookieStore = await cookies();
+  const serverLocation = parseStorefrontLocationCookie(
+    cookieStore.get(storefrontLocationCookieName)?.value,
+  );
+  const initialLocationKey = [
+    serverLocation?.countryCode ?? "",
+    serverLocation?.stateCode ?? "",
+    serverLocation?.cityCode ?? "",
+    serverLocation?.localAreaCode ?? "",
+    serverLocation?.pincode ?? "",
+  ].join("|");
+  const initialStorePage = await safeData(() =>
+    listStorePage({
+      ...browsingLocationQuery(serverLocation, 24),
+      page: 1,
+    }),
+  );
+
   return (
     <>
       <JsonLd data={buildBreadcrumbJsonLd([{ name: "Home", path: "/" }, { name: "Stores", path: "/stores" }])} />
-      <StoreDirectoryClient />
+      <StoreDirectoryClient
+        initialStorePage={initialStorePage}
+        initialLocationKey={initialLocationKey}
+      />
     </>
   );
 }

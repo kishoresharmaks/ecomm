@@ -7,7 +7,9 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { Prisma } from "@indihub/database";
+import { loadCachedResource, LocalResponseCache } from "../common/cache/local-response-cache";
 import { PrismaService } from "../prisma/prisma.service";
+import { StorefrontCacheService } from "../storefront/storefront-cache.service";
 import { FxProviderService, type RuntimeFxProvider } from "./fx-provider.service";
 
 const FRANKFURTER_BASE_URL = "https://api.frankfurter.dev/v2";
@@ -37,11 +39,13 @@ export type MarketCurrencySnapshot = {
 @Injectable()
 export class MarketService {
   private readonly logger = new Logger(MarketService.name);
+  private readonly localCache = new LocalResponseCache(64);
   private readonly refreshPromises = new Map<string, Promise<CurrencyRateRecord>>();
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Optional() @Inject(FxProviderService) private readonly fxProviders?: FxProviderService,
+    @Optional() @Inject(StorefrontCacheService) private readonly cache?: StorefrontCacheService,
   ) {}
 
   async getMarketCurrency(
@@ -49,6 +53,23 @@ export class MarketService {
     options: { requireFresh?: boolean; forceRefresh?: boolean } = {},
   ): Promise<MarketCurrencySnapshot> {
     const normalizedCountryCode = countryCode.trim().toUpperCase();
+    if (!options.forceRefresh && !options.requireFresh) {
+      return loadCachedResource(
+        this.cache,
+        this.localCache,
+        `market:currency:${normalizedCountryCode}`,
+        { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+        () => this.resolveMarketCurrency(normalizedCountryCode, options),
+      );
+    }
+
+    return this.resolveMarketCurrency(normalizedCountryCode, options);
+  }
+
+  private async resolveMarketCurrency(
+    normalizedCountryCode: string,
+    options: { requireFresh?: boolean; forceRefresh?: boolean } = {},
+  ): Promise<MarketCurrencySnapshot> {
     const country = await this.prisma.client.locationCountry.findUnique({
       where: { code: normalizedCountryCode }
     });

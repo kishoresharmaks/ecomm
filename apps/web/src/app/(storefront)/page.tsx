@@ -53,8 +53,7 @@ export default async function StorefrontHomePage() {
     cookieStore.get(storefrontLocationCookieName)?.value,
   );
   const homePromise = getHomePayload(homeQueryKey(browsingLocationQuery(serverLocation, 6)));
-  await homePromise;
-  const seo = await getHomeSeo();
+  const [home, seo] = await Promise.all([homePromise, getHomeSeo()]);
   const title = seo?.metaTitle?.trim() || homeSeoFallback.title;
   const description = seo?.metaDescription?.trim() || homeSeoFallback.description;
   const path = seo?.canonicalUrl?.trim() || homeSeoFallback.path;
@@ -65,6 +64,7 @@ export default async function StorefrontHomePage() {
       <PromotionalPopup />
       <StorefrontHome
         homePromise={homePromise}
+        initialMenus={home?.menus}
         serverLocation={serverLocation}
         serverLocationFingerprint={storefrontLocationFingerprint(serverLocation)}
       />

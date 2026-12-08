@@ -16,9 +16,15 @@ import {
   UserStatus,
   VariantStatus,
 } from "@indihub/database";
-import { isSoldResaleProduct } from "@indihub/shared-types";
+import { isResaleProductCondition, isSoldResaleProduct, productConditionValue } from "@indihub/shared-types";
 import { ClerkAuthService } from "../auth/clerk-auth.service";
 import { CmsService } from "../cms/cms.service";
+import {
+  invalidateCachedPattern,
+  loadCachedResource,
+  LocalResponseCache,
+  stableCacheKeyHash,
+} from "../common/cache/local-response-cache";
 import { paginationFromQuery } from "../common/pagination";
 import { sanitizePublicOwnerName } from "../common/privacy-sanitizer";
 import { isDevAuthAllowed } from "../common/security-helpers";
@@ -42,34 +48,16 @@ import {
 
 const publicSellerProfileSelect = {
   logoUrl: true,
-  bannerUrl: true,
-  description: true,
   contactName: true,
-};
-
-const productTemplateInclude = {
-  fields: {
-    orderBy: [
-      { scope: "asc" as const },
-      { sortOrder: "asc" as const },
-      { label: "asc" as const },
-    ],
-  },
 };
 
 const publicCategoryCardSelect = {
   id: true,
   parentId: true,
-  productTemplateId: true,
   name: true,
   slug: true,
   description: true,
   imageUrl: true,
-  defaultTaxClassification: true,
-  defaultHsnCode: true,
-  defaultSacCode: true,
-  defaultGstRatePercent: true,
-  defaultTaxDescription: true,
   sortOrder: true,
 } satisfies Prisma.CategorySelect;
 
@@ -80,12 +68,7 @@ const publicProductVariantSelect = {
   mrpPaise: true,
   currency: true,
   stockQuantity: true,
-  packageWeightGrams: true,
-  packageLengthCm: true,
-  packageBreadthCm: true,
-  packageHeightCm: true,
   status: true,
-  attributes: true,
 } satisfies Prisma.ProductVariantSelect;
 
 const publicProductSelect = {
@@ -99,9 +82,6 @@ const publicProductSelect = {
   approvalStatus: true,
   listingMode: true,
   attributes: true,
-  taxClassification: true,
-  hsnCode: true,
-  gstRatePercent: true,
   isFeatured: true,
   createdAt: true,
   category: {
@@ -115,11 +95,6 @@ const publicProductSelect = {
       sellerType: true,
       profile: {
         select: publicSellerProfileSelect,
-      },
-      user: {
-        select: {
-          fullName: true,
-        },
       },
     },
   },
@@ -136,7 +111,7 @@ const publicProductSelect = {
       { sortOrder: "asc" as const },
       { createdAt: "asc" as const },
     ],
-    take: 4,
+    take: 3,
   },
   variants: {
     select: publicProductVariantSelect,
@@ -150,6 +125,14 @@ const publicProductSelect = {
     take: 4,
   },
 } satisfies Prisma.ProductSelect;
+
+function compactHomeProductAttributes(attributes: Prisma.JsonValue | null | undefined): Prisma.JsonValue | null {
+  const condition = productConditionValue(attributes);
+  if (condition && isResaleProductCondition(condition)) {
+    return { condition };
+  }
+  return null;
+}
 
 const publicProductWhere: Prisma.ProductWhereInput = {
   deletedAt: null,
@@ -174,7 +157,12 @@ const HOME_OPTIONAL_CACHE_TTL_MS = positiveIntegerEnv(
   "STOREFRONT_HOME_OPTIONAL_CACHE_TTL_MS",
   120_000,
 );
-const HOME_PAYLOAD_CACHE_TTL_MS = positiveIntegerEnv("STOREFRONT_HOME_CACHE_TTL_MS", 30_000);
+const HOME_OPTIONAL_STALE_MS = positiveIntegerEnv(
+  "STOREFRONT_HOME_OPTIONAL_STALE_MS",
+  300_000,
+);
+const HOME_PAYLOAD_CACHE_TTL_MS = positiveIntegerEnv("STOREFRONT_HOME_CACHE_TTL_MS", 60_000);
+const HOME_PAYLOAD_STALE_MS = positiveIntegerEnv("STOREFRONT_HOME_STALE_MS", 300_000);
 const homeOptionalReadCache = new Map<string, { expiresAt: number; value: unknown }>();
 const homePayloadCache = new Map<string, { expiresAt: number; value: unknown }>();
 
@@ -210,6 +198,7 @@ type HomeRequestOptions = {
 @Injectable()
 export class StorefrontService {
   private readonly logger = new Logger(StorefrontService.name);
+  private readonly localCache = new LocalResponseCache(256);
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -230,14 +219,22 @@ export class StorefrontService {
     const customerId =
       options.customerId ?? (await this.resolveOptionalHomepageCustomerId(options)) ?? null;
     const cacheKey = `home:${this.homeLocationCacheKey(query)}:${this.homeViewerCacheKey(customerId)}`;
-    const cached = await this.readHomePayloadCache(cacheKey);
-    if (cached) {
-      return cached;
-    }
 
     try {
-      const payload = await retryTransientPrismaRead(() => this.getHomePayload(query, { customerId }));
-      await this.writeHomePayloadCache(cacheKey, payload);
+      const payload = await loadCachedResource(
+        this.cache,
+        this.localCache,
+        cacheKey,
+        {
+          ttlMs: HOME_PAYLOAD_CACHE_TTL_MS,
+          staleWhileRevalidateMs: HOME_PAYLOAD_STALE_MS,
+        },
+        () => retryTransientPrismaRead(() => this.getHomePayload(query, { customerId })),
+      );
+      homePayloadCache.set(cacheKey, {
+        expiresAt: Date.now() + HOME_PAYLOAD_CACHE_TTL_MS,
+        value: payload,
+      });
       return payload;
     } catch (error) {
       if (!isTransientPrismaConnectionError(error)) {
@@ -387,19 +384,35 @@ export class StorefrontService {
   }
 
   async listDeals(query: ProductQueryDto = {}) {
-    return retryTransientPrismaRead(() => this.listDealsPayload(query));
+    const cacheKey = `home:deals:${stableCacheKeyHash(query)}`;
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      cacheKey,
+      { ttlMs: 30_000, staleWhileRevalidateMs: 120_000 },
+      () => retryTransientPrismaRead(() => this.listDealsPayload(query)),
+    );
   }
 
   async getContactConfig() {
-    const setting = await this.prisma.client.setting.findUnique({
-      where: { key: contactSettingKey },
-    });
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      "home:contact-config",
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      async () => {
+        const setting = await this.prisma.client.setting.findUnique({
+          where: { key: contactSettingKey },
+        });
 
-    return publicContactConfig(contactSettingsFromSetting(setting));
+        return publicContactConfig(contactSettingsFromSetting(setting));
+      },
+    );
   }
 
   clearHomeCache() {
     this.logger.debug("Clearing storefront home cache");
+    this.localCache.clear();
     homeOptionalReadCache.clear();
     homePayloadCache.clear();
   }
@@ -444,19 +457,27 @@ export class StorefrontService {
         status: CategoryStatus.ACTIVE,
         deletedAt: null,
       },
-      include: {
-        productTemplate: {
-          include: productTemplateInclude,
-        },
+      select: {
+        id: true,
+        parentId: true,
+        name: true,
+        slug: true,
+        description: true,
+        imageUrl: true,
+        sortOrder: true,
         children: {
           where: {
             status: CategoryStatus.ACTIVE,
             deletedAt: null,
           },
-          include: {
-            productTemplate: {
-              include: productTemplateInclude,
-            },
+          select: {
+            id: true,
+            parentId: true,
+            name: true,
+            slug: true,
+            description: true,
+            imageUrl: true,
+            sortOrder: true,
             _count: {
               select: { products: true, children: true },
             },
@@ -489,10 +510,7 @@ export class StorefrontService {
       customerId: options.customerId ?? null,
     });
     const sellerIds = ranked.stores.map((store) => store.seller.id);
-    const [previewProductsBySeller, reviewSummaries] = await Promise.all([
-      this.listStorePreviewProducts(sellerIds),
-      this.reviewSummariesForSellers(sellerIds),
-    ]);
+    const reviewSummaries = await this.reviewSummariesForSellers(sellerIds);
 
     return {
       mode: ranked.mode,
@@ -501,39 +519,13 @@ export class StorefrontService {
           rankedStore.seller,
           rankedStore.productCount,
           rankedStore.locationMatchLevel,
-          previewProductsBySeller.get(rankedStore.seller.id) ?? [],
+          [],
           reviewSummaries.get(rankedStore.seller.id),
           rankedStore.rankingReason,
           rankedStore.distanceMeters,
         ),
       ),
     };
-  }
-
-  private async listStorePreviewProducts(sellerIds: string[]) {
-    const previews = new Map<string, PublicProduct[]>();
-    if (!sellerIds.length) {
-      return previews;
-    }
-
-    await Promise.all(
-      sellerIds.map(async (sellerId) => {
-        const products = await this.prisma.client.product.findMany({
-          where: {
-            ...publicProductWhere,
-            sellerId,
-          },
-          select: publicProductSelect,
-          orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }],
-          take: 12,
-        });
-
-        const decorated = await this.decoratePublicProducts(this.publicVisibleProducts(products));
-        previews.set(sellerId, decorated.slice(0, 3));
-      })
-    );
-
-    return previews;
   }
 
   private async listHomeProducts(input: {
@@ -765,11 +757,21 @@ export class StorefrontService {
     return enrollments.map((enrollment) => enrollment.productId);
   }
 
-  private async decoratePublicProducts<T extends { id: string; variants: Array<{ pricePaise: number } & Record<string, unknown>> }>(
-    products: T[],
-  ) {
-    const decoratedProducts = this.dealPricing ? await this.dealPricing.applyActiveDealsToProducts(products) : products;
-    const reviewSummaries = await this.reviewSummariesForProducts(decoratedProducts.map((product) => product.id));
+  private async decoratePublicProducts<
+    T extends {
+      id: string;
+      attributes?: Prisma.JsonValue | null;
+      variants: Array<{ pricePaise: number } & Record<string, unknown>>;
+    },
+  >(products: T[]) {
+    if (!products.length) {
+      return [];
+    }
+
+    const [decoratedProducts, reviewSummaries] = await Promise.all([
+      this.dealPricing ? this.dealPricing.applyActiveDealsToProducts(products) : Promise.resolve(products),
+      this.reviewSummariesForProducts(products.map((product) => product.id)),
+    ]);
 
     return Promise.all(
       decoratedProducts.map(async (product) => {
@@ -793,6 +795,7 @@ export class StorefrontService {
 
         return {
           ...product,
+          attributes: compactHomeProductAttributes(product.attributes),
           seller: sanitizedSeller,
           variants: await Promise.all(product.variants.map((variant) => this.publicVariantPriceReadback(variant))),
           reviewSummary: reviewSummaries.get(product.id) ?? this.emptyReviewSummary(),
@@ -810,17 +813,29 @@ export class StorefrontService {
   }>(variant: T) {
     const baseCurrency = (process.env.FX_BASE_CURRENCY ?? "INR").toUpperCase();
     const sourceCurrency = variant.currency?.trim().toUpperCase() || baseCurrency;
-    const convert = (value?: number | null) =>
-      value === undefined || value === null
-        ? Promise.resolve(value ?? null)
-        : this.marketService!.convertMinorUnitsToBase(value, sourceCurrency);
+    let basePricePaise: number | null;
+    let baseMrpPaise: number | null;
+    let baseOriginalPricePaise: number | null;
+    let baseDealPricePaise: number | null;
 
-    const [basePricePaise, baseMrpPaise, baseOriginalPricePaise, baseDealPricePaise] = await Promise.all([
-      convert(variant.pricePaise),
-      convert(variant.mrpPaise),
-      convert(variant.originalPricePaise),
-      convert(variant.dealPricePaise),
-    ]);
+    if (sourceCurrency === baseCurrency || !this.marketService) {
+      basePricePaise = variant.pricePaise;
+      baseMrpPaise = variant.mrpPaise ?? null;
+      baseOriginalPricePaise = variant.originalPricePaise ?? null;
+      baseDealPricePaise = variant.dealPricePaise ?? null;
+    } else {
+      const convert = (value?: number | null) =>
+        value === undefined || value === null
+          ? Promise.resolve(value ?? null)
+          : this.marketService!.convertMinorUnitsToBase(value, sourceCurrency);
+
+      [basePricePaise, baseMrpPaise, baseOriginalPricePaise, baseDealPricePaise] = await Promise.all([
+        convert(variant.pricePaise),
+        convert(variant.mrpPaise),
+        convert(variant.originalPricePaise),
+        convert(variant.dealPricePaise),
+      ]);
+    }
 
     const rawStock = Number((variant as { stockQuantity?: number | null }).stockQuantity ?? 0);
     const stockQuantity = Math.min(rawStock, 10);
@@ -1038,9 +1053,19 @@ export class StorefrontService {
     const cached = await this.readHomeCache<T>(cacheKey);
 
     try {
-      const value = await retryTransientPrismaRead(
-        () => withTimeout(operation(), HOME_OPTIONAL_READ_TIMEOUT_MS, label),
-        { attempts: 2, delayMs: 250 },
+      const value = await loadCachedResource(
+        this.cache,
+        this.localCache,
+        cacheKey,
+        {
+          ttlMs: HOME_OPTIONAL_CACHE_TTL_MS,
+          staleWhileRevalidateMs: HOME_OPTIONAL_STALE_MS,
+        },
+        () =>
+          retryTransientPrismaRead(
+            () => withTimeout(operation(), HOME_OPTIONAL_READ_TIMEOUT_MS, label),
+            { attempts: 2, delayMs: 250 },
+          ),
       );
       await this.writeHomeCache(cacheKey, value);
       return value;
@@ -1114,12 +1139,9 @@ export class StorefrontService {
   }
 
   async invalidateHomepageCache(): Promise<void> {
-    if (this.cache.isAvailable()) {
-      await this.cache.deletePattern("home:*");
-    } else {
-      homePayloadCache.clear();
-      homeOptionalReadCache.clear();
-    }
+    await invalidateCachedPattern(this.cache, this.localCache, "home:*");
+    homePayloadCache.clear();
+    homeOptionalReadCache.clear();
     this.logger.log("Homepage cache invalidated.");
   }
 

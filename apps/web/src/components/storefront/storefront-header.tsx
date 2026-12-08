@@ -119,7 +119,7 @@ export function StorefrontHeader({ initialMenu }: { initialMenu?: CmsMenuItem[] 
     retry: false,
   });
   const categoriesQuery = useQuery({
-    queryKey: ["categories", "header"],
+    queryKey: ["categories"],
     queryFn: listCategories,
     staleTime: staticStorefrontDataStaleMs,
     retry: false,

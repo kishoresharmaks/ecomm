@@ -4,6 +4,11 @@ import {
   ProductTaxClassification,
   ProductTemplateStatus,
 } from "@indihub/database";
+import {
+  invalidateCachedPattern,
+  loadCachedResource,
+  LocalResponseCache,
+} from "../common/cache/local-response-cache";
 import { createSlug } from "../common/slug";
 import { PrismaService } from "../prisma/prisma.service";
 import { SearchIndexService } from "../search/search-index.service";
@@ -14,6 +19,8 @@ import { CreateCategoryDto, UpdateCategoryDto } from "./dto/create-category.dto"
 
 @Injectable()
 export class CategoriesService {
+  private readonly localCache = new LocalResponseCache(128);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(StorefrontCacheService) private readonly cache: StorefrontCacheService,
@@ -23,9 +30,10 @@ export class CategoriesService {
   ) {}
 
   private async invalidateHomepageCache() {
-    if (this.cache.isAvailable()) {
-      await this.cache.deletePattern("home:*");
-    }
+    await Promise.all([
+      invalidateCachedPattern(this.cache, this.localCache, "home:*"),
+      invalidateCachedPattern(this.cache, this.localCache, "categories:*"),
+    ]);
   }
 
   private readonly productTemplateInclude = {
@@ -80,74 +88,89 @@ export class CategoriesService {
   };
 
   listPublicCategories(): Promise<unknown> {
-    return this.prisma.client.category.findMany({
-      where: {
-        status: CategoryStatus.ACTIVE,
-        deletedAt: null,
-        parentId: null
-      },
-      select: {
-        ...this.publicCategoryBaseSelect,
-        productTemplate: {
-          select: this.publicProductTemplateSelect,
-        },
-        children: {
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      "categories:public:list",
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      () =>
+        this.prisma.client.category.findMany({
           where: {
             status: CategoryStatus.ACTIVE,
-            deletedAt: null
+            deletedAt: null,
+            parentId: null,
           },
           select: {
             ...this.publicCategoryBaseSelect,
             productTemplate: {
               select: this.publicProductTemplateSelect,
             },
+            children: {
+              where: {
+                status: CategoryStatus.ACTIVE,
+                deletedAt: null,
+              },
+              select: {
+                ...this.publicCategoryBaseSelect,
+                productTemplate: {
+                  select: this.publicProductTemplateSelect,
+                },
+              },
+              orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+            },
+            _count: {
+              select: { products: true },
+            },
           },
-          orderBy: [{ sortOrder: "asc" }, { name: "asc" }]
-        },
-        _count: {
-          select: { products: true }
-        }
-      },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }]
-    });
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+        }),
+    );
   }
 
   async getPublicCategory(slug: string) {
-    const category = await this.prisma.client.category.findFirst({
-      where: {
-        slug,
-        status: CategoryStatus.ACTIVE,
-        deletedAt: null
-      },
-      select: {
-        ...this.publicCategoryBaseSelect,
-        productTemplate: {
-          select: this.publicProductTemplateSelect,
-        },
-        parent: {
-          select: this.publicCategoryBaseSelect,
-        },
-        children: {
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      `categories:public:slug:${slug}`,
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      async () => {
+        const category = await this.prisma.client.category.findFirst({
           where: {
+            slug,
             status: CategoryStatus.ACTIVE,
-            deletedAt: null
+            deletedAt: null,
           },
           select: {
             ...this.publicCategoryBaseSelect,
             productTemplate: {
               select: this.publicProductTemplateSelect,
             },
+            parent: {
+              select: this.publicCategoryBaseSelect,
+            },
+            children: {
+              where: {
+                status: CategoryStatus.ACTIVE,
+                deletedAt: null,
+              },
+              select: {
+                ...this.publicCategoryBaseSelect,
+                productTemplate: {
+                  select: this.publicProductTemplateSelect,
+                },
+              },
+              orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+            },
           },
-          orderBy: [{ sortOrder: "asc" }, { name: "asc" }]
+        });
+
+        if (!category) {
+          throw new NotFoundException("Category not found.");
         }
-      }
-    });
 
-    if (!category) {
-      throw new NotFoundException("Category not found.");
-    }
-
-    return category;
+        return category;
+      },
+    );
   }
 
   listAdminCategories(): Promise<unknown> {

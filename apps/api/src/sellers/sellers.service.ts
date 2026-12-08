@@ -30,6 +30,12 @@ import {
   sellerPayoutUpiHint,
   sellerPayoutValue,
 } from "../common/seller-payout-secret";
+import {
+  invalidateCachedPattern,
+  loadCachedResource,
+  LocalResponseCache,
+  stableCacheKeyHash,
+} from "../common/cache/local-response-cache";
 import { sanitizePublicOwnerName } from "../common/privacy-sanitizer";
 import { LocationsService } from "../locations/locations.service";
 import { EMAIL_TRIGGER_EVENTS } from "../notifications/email-trigger-catalog";
@@ -41,6 +47,7 @@ import type {
 } from "../orders/courier-adapters/courier-adapter.types";
 import { PrismaService } from "../prisma/prisma.service";
 import { SearchIndexService } from "../search/search-index.service";
+import { StorefrontCacheService } from "../storefront/storefront-cache.service";
 import { StorefrontService } from "../storefront/storefront.service";
 import { invalidateSellerServiceTaxReview } from "../services-marketplace/service-tax-review";
 import { createSlug } from "../common/slug";
@@ -160,6 +167,8 @@ const baseRequiredSellerDocumentTypes = [
 
 @Injectable()
 export class SellersService {
+  private readonly localCache = new LocalResponseCache(128);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(LocationsService) private readonly locationsService: LocationsService,
@@ -176,7 +185,19 @@ export class SellersService {
     @Optional()
     @Inject(BulkpeGstService)
     private readonly bulkpeGstService?: BulkpeGstService,
+    @Optional()
+    @Inject(StorefrontCacheService)
+    private readonly cache?: StorefrontCacheService,
   ) {}
+
+  private async invalidatePublicSellerCache() {
+    this.storefrontService?.clearHomeCache();
+    await Promise.all([
+      invalidateCachedPattern(this.cache, this.localCache, "sellers:*"),
+      invalidateCachedPattern(this.cache, this.localCache, "home:*"),
+      invalidateCachedPattern(this.cache, this.localCache, "search:*"),
+    ]);
+  }
 
   async registerSeller(actor: RequestUser, dto: CreateSellerOnboardingDto) {
     const location = await this.locationsService.resolveAddressLocation(dto.address);
@@ -490,48 +511,66 @@ export class SellersService {
   }
 
   async getPublicSeller(slug: string) {
-    const seller = await this.prisma.client.seller.findFirst({
-      where: {
-        slug,
-        status: SellerStatus.APPROVED,
-        approvalStatus: ApprovalStatus.APPROVED,
-        deletedAt: null,
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      `sellers:public:slug:${slug}`,
+      { ttlMs: 30_000, staleWhileRevalidateMs: 120_000 },
+      async () => {
+        const seller = await this.prisma.client.seller.findFirst({
+          where: {
+            slug,
+            status: SellerStatus.APPROVED,
+            approvalStatus: ApprovalStatus.APPROVED,
+            deletedAt: null,
+          },
+          select: publicSellerSelect,
+        });
+
+        if (!seller) {
+          throw new NotFoundException("Store profile not found.");
+        }
+
+        const [productCount, reviewSummaries] = await Promise.all([
+          this.prisma.client.product.count({
+            where: {
+              sellerId: seller.id,
+              status: ProductStatus.ACTIVE,
+              approvalStatus: ApprovalStatus.APPROVED,
+              deletedAt: null,
+            },
+          }),
+          this.reviewSummariesForSellers([seller.id]),
+        ]);
+
+        return this.toPublicSellerResponse(seller, productCount, "NONE", reviewSummaries.get(seller.id));
       },
-      select: publicSellerSelect,
-    });
-
-    if (!seller) {
-      throw new NotFoundException("Store profile not found.");
-    }
-
-    const [productCount, reviewSummaries] = await Promise.all([
-      this.prisma.client.product.count({
-        where: {
-          sellerId: seller.id,
-          status: ProductStatus.ACTIVE,
-          approvalStatus: ApprovalStatus.APPROVED,
-          deletedAt: null,
-        },
-      }),
-      this.reviewSummariesForSellers([seller.id]),
-    ]);
-
-    return this.toPublicSellerResponse(seller, productCount, "NONE", reviewSummaries.get(seller.id));
+    );
   }
 
   async listPublicSellers(query: PublicSellerQueryDto = {}) {
-    const limit = Number(query.limit ?? 60);
-    if (query.page) {
-      return this.listPublicSellerPage(query, limit);
-    }
+    const cacheKey = `sellers:public:list:${stableCacheKeyHash(query)}`;
 
-    const sellers = await this.prisma.client.seller.findMany({
-      where: this.publicSellerWhere(query),
-      select: publicSellerSelect,
-      orderBy: [{ storeName: "asc" }, { id: "asc" }],
-      take: limit,
-    });
-    return this.publicSellerResponses(sellers, query);
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      cacheKey,
+      { ttlMs: 20_000, staleWhileRevalidateMs: 60_000 },
+      async () => {
+        const limit = Number(query.limit ?? 60);
+        if (query.page) {
+          return this.listPublicSellerPage(query, limit);
+        }
+
+        const sellers = await this.prisma.client.seller.findMany({
+          where: this.publicSellerWhere(query),
+          select: publicSellerSelect,
+          orderBy: [{ storeName: "asc" }, { id: "asc" }],
+          take: limit,
+        });
+        return this.publicSellerResponses(sellers, query);
+      },
+    );
   }
 
   private async listPublicSellerPage(query: PublicSellerQueryDto, limit: number) {
@@ -954,7 +993,7 @@ export class SellersService {
     });
 
     await this.enqueueSellerSearchIndex(updated.id, "seller-capabilities-updated");
-    this.storefrontService?.clearHomeCache();
+    await this.invalidatePublicSellerCache();
     return this.toSellerProfileResponse(updated);
   }
 
@@ -1474,7 +1513,7 @@ export class SellersService {
     });
 
     await this.enqueueSellerSearchIndex(seller.id, "seller-profile-updated");
-    this.storefrontService?.clearHomeCache();
+    await this.invalidatePublicSellerCache();
     return this.toSellerProfileResponse(seller);
   }
 

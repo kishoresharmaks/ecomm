@@ -54,12 +54,17 @@ export function MarketProvider({ children }: { children: ReactNode }) {
 
   const cachedMarket = marketsByCountry[countryCode];
   const cachedIsFresh = cachedMarket ? !marketNeedsRefresh(cachedMarket) : false;
+  const defaultIndiaMarket = !cachedMarket && countryCode === "IN" ? defaultMarketCurrency : undefined;
   const marketQuery = useQuery({
     queryKey: ["market-currency", countryCode],
     queryFn: () => getMarketCurrency(countryCode),
-    initialData: cachedMarket,
+    initialData: cachedMarket ?? defaultIndiaMarket,
     retry: false,
-    staleTime: cachedIsFresh && cachedMarket?.expiresAt ? Math.max(0, new Date(cachedMarket.expiresAt).getTime() - Date.now()) : 0,
+    staleTime: cachedIsFresh && cachedMarket?.expiresAt
+      ? Math.max(0, new Date(cachedMarket.expiresAt).getTime() - Date.now())
+      : defaultIndiaMarket
+        ? 5 * 60 * 1000
+        : 0,
   });
 
   useEffect(() => {

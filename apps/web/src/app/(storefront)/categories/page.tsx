@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { JsonLd } from "@/components/seo/json-ld";
 import { ProductListingClient } from "@/components/storefront/product-listing-client";
-import { buildBreadcrumbJsonLd, metadataFromSeo, resolveSeoEntry } from "@/lib/seo";
+import { buildBreadcrumbJsonLd, metadataFromSeo, resolveSeoEntry, safeData } from "@/lib/seo";
+import { listCategories } from "@/lib/storefront-api";
 
 export async function generateMetadata(): Promise<Metadata> {
   const seo = await resolveSeoEntry({ entityType: "CUSTOM_ROUTE", routePath: "/categories" });
@@ -12,11 +13,13 @@ export async function generateMetadata(): Promise<Metadata> {
   });
 }
 
-export default function CategoriesPage() {
+export default async function CategoriesPage() {
+  const initialCategories = await safeData(() => listCategories());
+
   return (
     <>
       <JsonLd data={buildBreadcrumbJsonLd([{ name: "Home", path: "/" }, { name: "Categories", path: "/categories" }])} />
-      <ProductListingClient mode="categories" />
+      <ProductListingClient mode="categories" initialCategories={initialCategories ?? undefined} />
     </>
   );
 }

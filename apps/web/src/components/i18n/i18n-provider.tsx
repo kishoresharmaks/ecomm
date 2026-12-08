@@ -22,6 +22,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const timeZone = TIMEZONE_BY_COUNTRY[countryCode] ?? "Asia/Kolkata";
 
   useEffect(() => {
+    if (language === "en") {
+      setMessages(defaultMessages);
+      return;
+    }
+
     // Dynamically load the language file based on user preference
     import(`@/messages/${language}.json`)
       .then((mod) => {

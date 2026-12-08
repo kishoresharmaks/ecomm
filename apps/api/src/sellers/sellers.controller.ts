@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Header, Inject, Param, Post, Query } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { Public } from "../auth/decorators/public.decorator";
@@ -56,6 +56,7 @@ export class SellersController {
 
   @Public()
   @Get()
+  @Header("Cache-Control", "public, max-age=20, stale-while-revalidate=60")
   @ApiOperation({ summary: "List approved public seller storefronts." })
   listPublicSellers(@Query() query: PublicSellerQueryDto) {
     return this.sellersService.listPublicSellers(query);
@@ -63,6 +64,7 @@ export class SellersController {
 
   @Public()
   @Get(":slug")
+  @Header("Cache-Control", "public, max-age=30, stale-while-revalidate=120")
   @ApiOperation({ summary: "Read one approved public seller storefront." })
   getPublicSeller(@Param("slug") slug: string) {
     return this.sellersService.getPublicSeller(slug);

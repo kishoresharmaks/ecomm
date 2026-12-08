@@ -1,7 +1,13 @@
-import { BadRequestException, Inject, Injectable } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, Optional } from "@nestjs/common";
 import { Prisma, SettingValueType } from "@indihub/database";
 import type { RequestUser } from "../auth/types/indihub-request";
+import {
+  invalidateCachedPattern,
+  loadCachedResource,
+  LocalResponseCache,
+} from "../common/cache/local-response-cache";
 import { PrismaService } from "../prisma/prisma.service";
+import { StorefrontCacheService } from "../storefront/storefront-cache.service";
 import {
   MaintenanceScopeDto,
   SettingsQueryDto,
@@ -127,7 +133,16 @@ type EmailSettingLike = {
 
 @Injectable()
 export class SettingsService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  private readonly localCache = new LocalResponseCache(64);
+
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(StorefrontCacheService) private readonly cache?: StorefrontCacheService,
+  ) {}
+
+  private invalidateSettingsCache() {
+    return invalidateCachedPattern(this.cache, this.localCache, "settings:*");
+  }
 
   async listSettings(query: SettingsQueryDto) {
     const settings = await this.prisma.client.setting.findMany({
@@ -296,48 +311,86 @@ export class SettingsService {
   }
 
   async getContactSettings() {
-    const setting = await this.prisma.client.setting.findUnique({
-      where: { key: contactSettingKey },
-    });
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      "settings:contact",
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      async () => {
+        const setting = await this.prisma.client.setting.findUnique({
+          where: { key: contactSettingKey },
+        });
 
-    return adminContactConfig(contactSettingsFromSetting(setting));
+        return adminContactConfig(contactSettingsFromSetting(setting));
+      },
+    );
   }
 
   async getChatSupportConfig() {
-    const setting = await this.prisma.client.setting.findUnique({
-      where: { key: chatSupportSettingKeys.enabled },
-    });
-    return {
-      enabled: this.booleanSetting(setting?.value, true),
-    };
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      "settings:chat-support",
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      async () => {
+        const setting = await this.prisma.client.setting.findUnique({
+          where: { key: chatSupportSettingKeys.enabled },
+        });
+        return {
+          enabled: this.booleanSetting(setting?.value, true),
+        };
+      },
+    );
   }
 
   async getMaintenanceSettings() {
-    const settings = await this.prisma.client.setting.findMany({
-      where: {
-        key: {
-          in: allMaintenanceSettingKeys,
-        },
-      },
-    });
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      "settings:maintenance",
+      { ttlMs: 10_000, staleWhileRevalidateMs: 20_000 },
+      async () => {
+        const settings = await this.prisma.client.setting.findMany({
+          where: {
+            key: {
+              in: allMaintenanceSettingKeys,
+            },
+          },
+        });
 
-    return this.maintenanceReadback(settings);
+        return this.maintenanceReadback(settings);
+      },
+    );
   }
 
   async getSeoSettings() {
-    const settings = await this.prisma.client.setting.findMany({
-      where: {
-        key: {
-          in: Object.values(seoAnalyticsSettingKeys),
-        },
-      },
-    });
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      "settings:seo",
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      async () => {
+        const settings = await this.prisma.client.setting.findMany({
+          where: {
+            key: {
+              in: Object.values(seoAnalyticsSettingKeys),
+            },
+          },
+        });
 
-    return this.seoAnalyticsReadback(settings);
+        return this.seoAnalyticsReadback(settings);
+      },
+    );
   }
 
   async getThemeSettings() {
-    return readStorefrontThemeSettings(this.prisma.client);
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      "settings:theme",
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      () => readStorefrontThemeSettings(this.prisma.client),
+    );
   }
 
   async upsertSeoAnalyticsSettings(actor: RequestUser, dto: UpsertSeoAnalyticsSettingsDto) {
@@ -390,6 +443,7 @@ export class SettingsService {
       return updatedSettings;
     });
 
+    await this.invalidateSettingsCache();
     return this.seoAnalyticsReadback(settings);
   }
 
@@ -422,6 +476,7 @@ export class SettingsService {
       },
     });
 
+    await this.invalidateSettingsCache();
     return this.sanitizeSetting(setting);
   }
 
@@ -815,6 +870,7 @@ export class SettingsService {
       },
     });
 
+    await this.invalidateSettingsCache();
     return adminContactConfig(normalized);
   }
 
@@ -880,6 +936,7 @@ export class SettingsService {
       return after;
     });
 
+    await this.invalidateSettingsCache();
     return this.maintenanceReadback(updatedSettings);
   }
 

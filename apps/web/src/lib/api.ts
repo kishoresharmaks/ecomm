@@ -1,6 +1,15 @@
 export const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? "https://api.1handindia.com";
 export const apiRequestTimeoutMs = Number(process.env.NEXT_PUBLIC_API_TIMEOUT_MS ?? 8000);
 const privateApiBasePattern = /^https?:\/\/(127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?(\/|$)/i;
+
+export function serverApiBaseUrl() {
+  if (typeof window !== "undefined") {
+    return apiBaseUrl;
+  }
+
+  const internalUrl = process.env.INTERNAL_API_URL?.trim();
+  return internalUrl ? internalUrl.replace(/\/+$/, "") : apiBaseUrl;
+}
 export const skipDefaultLocalApiOnServer =
   typeof window === "undefined" &&
   process.env.NODE_ENV === "production" &&
@@ -225,7 +234,7 @@ async function request(path: string, init: RequestInit | undefined, auth: Indihu
           : "same-origin"),
       ...(init?.signal || controller?.signal ? { signal: init?.signal ?? controller?.signal ?? null } : {})
     };
-    const response = await fetch(`${apiBaseUrl}${path}`, requestInit);
+    const response = await fetch(`${serverApiBaseUrl()}${path}`, requestInit);
 
     return { response, bearerToken: authorizationToken };
   } catch (error) {

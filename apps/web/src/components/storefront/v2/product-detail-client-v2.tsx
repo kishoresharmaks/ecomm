@@ -62,6 +62,7 @@ export function ProductDetailClientV2({
     queryKey: ["product", slug],
     queryFn: () => getProduct(slug),
     initialData: initialProduct ?? undefined,
+    staleTime: 60_000,
   });
   const product = productQuery.data;
 

@@ -9,17 +9,21 @@ import {
   SearchDocumentVisibilityStatus,
   SellerStatus,
 } from "@indihub/database";
-import { isSoldResaleProduct } from "@indihub/shared-types";
+import { isResaleProductCondition, isSoldResaleProduct, productConditionValue } from "@indihub/shared-types";
+import {
+  loadCachedResource,
+  LocalResponseCache,
+  stableCacheKeyHash,
+} from "../common/cache/local-response-cache";
 import { decodeCursorPayload, encodeCursorPayload } from "../common/pagination";
 import { sanitizePublicOwnerName } from "../common/privacy-sanitizer";
 import { DealPricingService } from "../deals/deal-pricing.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { StorefrontCacheService } from "../storefront/storefront-cache.service";
 import { SearchQueryDto, SearchSuggestionsQueryDto, type SearchSort } from "./dto/search-query.dto";
 
 const publicSellerProfileSelect = {
   logoUrl: true,
-  bannerUrl: true,
-  description: true,
   contactName: true,
 };
 
@@ -30,27 +34,16 @@ const publicProductVariantSelect = {
   mrpPaise: true,
   currency: true,
   stockQuantity: true,
-  packageWeightGrams: true,
-  packageLengthCm: true,
-  packageBreadthCm: true,
-  packageHeightCm: true,
   status: true,
-  attributes: true,
 } satisfies Prisma.ProductVariantSelect;
 
 const publicCategorySelect = {
   id: true,
   parentId: true,
-  productTemplateId: true,
   name: true,
   slug: true,
   description: true,
   imageUrl: true,
-  defaultTaxClassification: true,
-  defaultHsnCode: true,
-  defaultSacCode: true,
-  defaultGstRatePercent: true,
-  defaultTaxDescription: true,
   sortOrder: true,
 } satisfies Prisma.CategorySelect;
 
@@ -65,43 +58,10 @@ const publicProductSelect = {
   approvalStatus: true,
   listingMode: true,
   attributes: true,
-  taxClassification: true,
-  hsnCode: true,
-  gstRatePercent: true,
   isFeatured: true,
   createdAt: true,
   category: {
-    select: {
-      ...publicCategorySelect,
-      productTemplate: {
-        select: {
-          id: true,
-          name: true,
-          code: true,
-          description: true,
-          status: true,
-          listingMode: true,
-          sortOrder: true,
-          fields: {
-            select: {
-              id: true,
-              label: true,
-              fieldKey: true,
-              fieldType: true,
-              scope: true,
-              isRequired: true,
-              options: true,
-              placeholder: true,
-              helpText: true,
-              isFilterable: true,
-              isSearchable: true,
-              sortOrder: true,
-            },
-            orderBy: [{ scope: "asc" as const }, { sortOrder: "asc" as const }, { label: "asc" as const }],
-          },
-        },
-      },
-    },
+    select: publicCategorySelect,
   },
   seller: {
     select: {
@@ -111,11 +71,6 @@ const publicProductSelect = {
       sellerType: true,
       profile: {
         select: publicSellerProfileSelect,
-      },
-      user: {
-        select: {
-          fullName: true,
-        },
       },
     },
   },
@@ -128,12 +83,22 @@ const publicProductSelect = {
       isPrimary: true,
     },
     orderBy: [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }],
+    take: 3,
   },
   variants: {
     select: publicProductVariantSelect,
     orderBy: [{ createdAt: "asc" as const }],
+    take: 4,
   },
 } satisfies Prisma.ProductSelect;
+
+function compactSearchAttributes(attributes: Prisma.JsonValue | null | undefined): Prisma.JsonValue | null {
+  const condition = productConditionValue(attributes);
+  if (condition && isResaleProductCondition(condition)) {
+    return { condition };
+  }
+  return null;
+}
 
 type SearchCursorPayload = {
   sort: SearchSort;
@@ -173,11 +138,16 @@ type ProductReviewSummary = {
 
 @Injectable()
 export class SearchService {
+  private readonly localCache = new LocalResponseCache(256);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Optional()
     @Inject(DealPricingService)
     private readonly dealPricing?: DealPricingService,
+    @Optional()
+    @Inject(StorefrontCacheService)
+    private readonly cache?: StorefrontCacheService,
   ) {}
 
   async search(query: SearchQueryDto) {
@@ -188,55 +158,88 @@ export class SearchService {
     const sort = query.sort ?? "relevance";
     const entityTypes = this.resolveEntityTypes(query);
     const cursor = this.decodeCursor(query.cursor, sort);
-    const rows = await this.findRows(query, normalizedQuery, entityTypes, limit + 1, cursor);
-    const pageRows = rows.slice(0, limit);
-    const lastRow = pageRows[pageRows.length - 1] ?? null;
-    const hydrated = await this.hydrateRows(pageRows);
-
-    return {
-      query: query.q,
+    const cacheKey = `search:query:${stableCacheKeyHash({
+      q: normalizedQuery,
       limit,
       sort,
-      items: hydrated.items,
-      products: hydrated.products,
-      stores: hydrated.stores,
-      categories: hydrated.categories,
-      filters: this.facetsFromRows(pageRows),
-      pageInfo: {
-        hasNextPage: rows.length > limit,
-        nextCursor:
-          rows.length > limit && lastRow
-            ? this.encodeCursor(sort, lastRow)
-            : null,
+      entityTypes,
+      categoryId: query.categoryId ?? "",
+      sellerId: query.sellerId ?? "",
+      minPricePaise: query.minPricePaise ?? null,
+      maxPricePaise: query.maxPricePaise ?? null,
+      inStock: query.inStock ?? null,
+      deals: query.deals ?? null,
+      rating: query.rating ?? null,
+      cursor: query.cursor ?? "",
+    })}`;
+
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      cacheKey,
+      { ttlMs: 15_000, staleWhileRevalidateMs: 60_000 },
+      async () => {
+        const rows = await this.findRows(query, normalizedQuery, entityTypes, limit + 1, cursor);
+        const pageRows = rows.slice(0, limit);
+        const lastRow = pageRows[pageRows.length - 1] ?? null;
+        const hydrated = await this.hydrateRows(pageRows);
+
+        return {
+          query: query.q,
+          limit,
+          sort,
+          items: hydrated.items,
+          products: hydrated.products,
+          stores: hydrated.stores,
+          categories: hydrated.categories,
+          filters: this.facetsFromRows(pageRows),
+          pageInfo: {
+            hasNextPage: rows.length > limit,
+            nextCursor:
+              rows.length > limit && lastRow
+                ? this.encodeCursor(sort, lastRow)
+                : null,
+          },
+        };
       },
-    };
+    );
   }
 
   async suggestions(query: SearchSuggestionsQueryDto) {
     const limit = query.limit ?? 8;
     const normalizedQuery = normalizeSearchQuery(query.q);
-    const rows = await this.findRows(
-      { q: query.q, sort: "relevance" },
-      normalizedQuery,
-      [
-        SearchDocumentEntityType.PRODUCT,
-        SearchDocumentEntityType.STORE,
-        SearchDocumentEntityType.CATEGORY,
-      ],
-      limit,
-      null,
-      { suggestionsOnly: true },
-    );
-    const suggestions = rows.map((row) => this.toSuggestion(row));
+    const cacheKey = `search:suggestions:${normalizedQuery}:${limit}`;
 
-    return {
-      query: query.q,
-      suggestions,
-      products: suggestions.filter((item) => item.type === "product"),
-      stores: suggestions.filter((item) => item.type === "store"),
-      categories: suggestions.filter((item) => item.type === "category"),
-      limit,
-    };
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      cacheKey,
+      { ttlMs: 20_000, staleWhileRevalidateMs: 90_000 },
+      async () => {
+        const rows = await this.findRows(
+          { q: query.q, sort: "relevance" },
+          normalizedQuery,
+          [
+            SearchDocumentEntityType.PRODUCT,
+            SearchDocumentEntityType.STORE,
+            SearchDocumentEntityType.CATEGORY,
+          ],
+          limit,
+          null,
+          { suggestionsOnly: true },
+        );
+        const suggestions = rows.map((row) => this.toSuggestion(row));
+
+        return {
+          query: query.q,
+          suggestions,
+          products: suggestions.filter((item) => item.type === "product"),
+          stores: suggestions.filter((item) => item.type === "store"),
+          categories: suggestions.filter((item) => item.type === "category"),
+          limit,
+        };
+      },
+    );
   }
 
   async explain(query: SearchQueryDto) {
@@ -271,40 +274,36 @@ export class SearchService {
     const sort = query.sort ?? "relevance";
     const fragments = this.searchSqlFragments(query, normalizedQuery, entityTypes, sort, cursor);
 
-    return this.prisma.client.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT set_config('statement_timeout', '1500ms', true)`;
-
-      return tx.$queryRaw<SearchDocumentRow[]>`
-        SELECT
-          sd.id::text AS id,
-          sd.entity_type::text AS "entityType",
-          sd.entity_id::text AS "entityId",
-          sd.title,
-          sd.subtitle,
-          sd.slug,
-          sd.image_url AS "imageUrl",
-          sd.category_id::text AS "categoryId",
-          sd.seller_id::text AS "sellerId",
-          sd.min_price_paise AS "minPricePaise",
-          sd.max_price_paise AS "maxPricePaise",
-          sd.rating_average AS "ratingAverage",
-          sd.review_count AS "reviewCount",
-          sd.in_stock AS "inStock",
-          sd.has_deal AS "hasDeal",
-          sd.deal_discount_bps AS "dealDiscountBps",
-          ${fragments.scoreSql}::float8 AS score,
-          ${fragments.sortKeySql}::float8 AS "sortKey",
-          ${fragments.sortDateSql} AS "sortDate"
-        FROM search_documents sd
-        WHERE ${Prisma.join(fragments.clauses, " AND ")}
-        ORDER BY
-          ${fragments.sortKeySql} DESC,
-          ${fragments.scoreSql} DESC,
-          ${fragments.sortDateSql} DESC,
-          sd.id DESC
-        LIMIT ${Math.min(limit, options.suggestionsOnly ? 10 : 51)}
-      `;
-    });
+    return this.prisma.client.$queryRaw<SearchDocumentRow[]>`
+      SELECT
+        sd.id::text AS id,
+        sd.entity_type::text AS "entityType",
+        sd.entity_id::text AS "entityId",
+        sd.title,
+        sd.subtitle,
+        sd.slug,
+        sd.image_url AS "imageUrl",
+        sd.category_id::text AS "categoryId",
+        sd.seller_id::text AS "sellerId",
+        sd.min_price_paise AS "minPricePaise",
+        sd.max_price_paise AS "maxPricePaise",
+        sd.rating_average AS "ratingAverage",
+        sd.review_count AS "reviewCount",
+        sd.in_stock AS "inStock",
+        sd.has_deal AS "hasDeal",
+        sd.deal_discount_bps AS "dealDiscountBps",
+        ${fragments.scoreSql}::float8 AS score,
+        ${fragments.sortKeySql}::float8 AS "sortKey",
+        ${fragments.sortDateSql} AS "sortDate"
+      FROM search_documents sd
+      WHERE ${Prisma.join(fragments.clauses, " AND ")}
+      ORDER BY
+        ${fragments.sortKeySql} DESC,
+        ${fragments.scoreSql} DESC,
+        ${fragments.sortDateSql} DESC,
+        sd.id DESC
+      LIMIT ${Math.min(limit, options.suggestionsOnly ? 10 : 51)}
+    `;
   }
 
   private searchSqlFragments(
@@ -568,10 +567,10 @@ export class SearchService {
       },
       select: publicProductSelect,
     });
-    const decoratedProducts = this.dealPricing
-      ? await this.dealPricing.applyActiveDealsToProducts(products)
-      : products;
-    const reviewSummaries = await this.reviewSummariesForProducts(decoratedProducts.map((product) => product.id));
+    const [decoratedProducts, reviewSummaries] = await Promise.all([
+      this.dealPricing ? this.dealPricing.applyActiveDealsToProducts(products) : Promise.resolve(products),
+      this.reviewSummariesForProducts(products.map((product) => product.id)),
+    ]);
     const productById = new Map(
       decoratedProducts
         .filter((product) => !isSoldResaleProduct(product))
@@ -583,11 +582,6 @@ export class SearchService {
                   ? {
                       ...product.seller.profile,
                       contactName: sanitizePublicOwnerName(product.seller.profile.contactName),
-                    }
-                  : null,
-                user: product.seller.user
-                  ? {
-                      fullName: sanitizePublicOwnerName(product.seller.user.fullName),
                     }
                   : null,
               }
@@ -609,6 +603,7 @@ export class SearchService {
             product.id,
             {
               ...product,
+              attributes: compactSearchAttributes(product.attributes),
               seller,
               variants,
               reviewSummary: reviewSummaries.get(product.id) ?? this.emptyReviewSummary(),

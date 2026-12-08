@@ -89,6 +89,7 @@ export function ProductDetailClient({
     queryKey: ["product", slug],
     queryFn: () => getProduct(slug),
     initialData: initialProduct ?? undefined,
+    staleTime: 60_000,
   });
   const product = productQuery.data;
   const fallbackVariant = product ? primaryVariant(product) : null;

@@ -1,6 +1,13 @@
 import type { Metadata, MetadataRoute } from "next";
+import * as React from "react";
 import { brandConfig } from "@indihub/config";
-import { apiBaseUrl, apiRequestTimeoutMs, skipDefaultLocalApiOnServer } from "./api";
+import { apiRequestTimeoutMs, serverApiBaseUrl, skipDefaultLocalApiOnServer } from "./api";
+
+type CacheWrapper = <T extends (...args: never[]) => unknown>(fn: T) => T;
+const requestCache: CacheWrapper =
+  typeof (React as { cache?: CacheWrapper }).cache === "function"
+    ? (React as { cache: CacheWrapper }).cache
+    : (fn) => fn;
 import { resolveImageSource } from "./image-url";
 import { getCategory, getCmsPage, getProduct, getStoreProfile, listCategories, listProducts, listStores, primaryImage, primaryVariant, type CategorySummary, type CmsPage, type ProductSummary, type StoreProfile } from "./storefront-api";
 
@@ -185,22 +192,30 @@ export function absoluteUrl(pathOrUrl?: string | null) {
   return `${siteUrl}${path}`;
 }
 
-export async function resolveSeoEntry(query: { entityType?: SeoEntityType; entityId?: string | null | undefined; routePath?: string | null | undefined }) {
+const resolveSeoEntryCached = requestCache(async (entityType: string, entityId: string, routePath: string) => {
   const params = new URLSearchParams();
-  if (query.entityType) {
-    params.set("entityType", query.entityType);
+  if (entityType) {
+    params.set("entityType", entityType);
   }
-  if (query.entityId) {
-    params.set("entityId", query.entityId);
+  if (entityId) {
+    params.set("entityId", entityId);
   }
-  if (query.routePath) {
-    params.set("routePath", query.routePath);
+  if (routePath) {
+    params.set("routePath", routePath);
   }
   if (!params.toString()) {
     return null;
   }
 
   return safePublicFetch<SeoEntry | null>(`/api/cms/seo/resolve?${params.toString()}`);
+});
+
+export async function resolveSeoEntry(query: { entityType?: SeoEntityType; entityId?: string | null | undefined; routePath?: string | null | undefined }) {
+  return resolveSeoEntryCached(
+    query.entityType ?? "",
+    query.entityId ?? "",
+    query.routePath ?? "",
+  );
 }
 
 export async function fetchSitemapEntries() {
@@ -492,29 +507,29 @@ export function buildWebPageJsonLd(input: { title: string; description: string; 
   };
 }
 
-export async function productSeoData(slug: string) {
+export const productSeoData = requestCache(async (slug: string) => {
   const product = await safeData(() => getProduct(slug));
   const seo = await resolveSeoEntry({ entityType: "PRODUCT", entityId: product?.id, routePath: `/products/${slug}` });
   return { product, seo };
-}
+});
 
-export async function categorySeoData(slug: string) {
+export const categorySeoData = requestCache(async (slug: string) => {
   const category = await safeData(() => getCategory(slug));
   const seo = await resolveSeoEntry({ entityType: "CATEGORY", entityId: category?.id, routePath: `/categories/${slug}` });
   return { category, seo };
-}
+});
 
-export async function storeSeoData(slug: string) {
+export const storeSeoData = requestCache(async (slug: string) => {
   const store = await safeData(() => getStoreProfile(slug));
   const seo = await resolveSeoEntry({ entityType: "STORE", entityId: store?.id, routePath: `/stores/${slug}` });
   return { store, seo };
-}
+});
 
-export async function cmsPageSeoData(slug: string) {
+export const cmsPageSeoData = requestCache(async (slug: string) => {
   const page = await safeData(() => getCmsPage(slug));
   const seo = await resolveSeoEntry({ entityType: "CMS_PAGE", entityId: page?.id, routePath: `/${slug}` });
   return { page, seo };
-}
+});
 
 export async function safeData<T>(loader: () => Promise<T>) {
   try {
@@ -542,7 +557,7 @@ async function safePublicFetch<T>(path: string) {
       next: { revalidate: 300 },
       ...(controller?.signal ? { signal: controller.signal } : {}),
     };
-    const response = await fetch(`${apiBaseUrl}${path}`, requestInit);
+    const response = await fetch(`${serverApiBaseUrl()}${path}`, requestInit);
     if (!response.ok) {
       return null;
     }
@@ -575,21 +590,11 @@ async function fallbackSitemapEntries(): Promise<SitemapEntry[]> {
   ];
 }
 
-export async function getSeoSettings() {
+export const getSeoSettings = requestCache(async () => {
   const fallback = environmentSeoSettings();
-
-  try {
-    const response = await fetch(`${apiBaseUrl}/api/settings/seo`, {
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      return fallback;
-    }
-    return normalizeSeoAnalyticsSettings(await response.json(), fallback);
-  } catch {
-    return fallback;
-  }
-}
+  const data = await safePublicFetch<unknown>("/api/settings/seo");
+  return data ? normalizeSeoAnalyticsSettings(data, fallback) : fallback;
+});
 
 export function normalizeSeoAnalyticsSettings(
   input: unknown,

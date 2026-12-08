@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import robots from "../app/robots";
 import {
   aiSearchBotUserAgents,
   aiTrainingBotUserAgents,
   buildBreadcrumbJsonLd,
   buildProductJsonLd,
+  getSeoSettings,
   metadataFromSeo,
   normalizeSeoAnalyticsSettings,
   normalizeSitemapEntries,
@@ -16,6 +17,31 @@ import {
 } from "./seo";
 
 describe("seo helpers", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("loads SEO settings over INTERNAL_API_URL with ISR revalidation", async () => {
+    vi.stubEnv("INTERNAL_API_URL", "http://127.0.0.1:4002");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ googleAnalyticsId: "G-TEST12345" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    const settings = await getSeoSettings();
+
+    expect(settings.googleAnalyticsId).toBe("G-TEST12345");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:4002/api/settings/seo",
+      expect.objectContaining({
+        next: { revalidate: 300 },
+      }),
+    );
+  });
+
   it("maps robots directives into Next metadata robots values", () => {
     expect(robotsFromDirective("noindex,follow")).toMatchObject({
       index: false,

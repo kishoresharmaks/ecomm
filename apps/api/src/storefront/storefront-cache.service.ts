@@ -1,9 +1,11 @@
 import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
 import IORedis from "ioredis";
+import { LocalResponseCache, type CacheLoadOptions } from "../common/cache/local-response-cache";
 
 @Injectable()
 export class StorefrontCacheService implements OnModuleDestroy {
   private readonly logger = new Logger(StorefrontCacheService.name);
+  private readonly localCache = new LocalResponseCache(1000);
   private client: IORedis | undefined;
   private fallbackLogged = false;
 
@@ -65,7 +67,43 @@ export class StorefrontCacheService implements OnModuleDestroy {
     }
   }
 
+  async cached<T>(
+    key: string,
+    options: CacheLoadOptions & { skipRedis?: boolean },
+    loader: () => Promise<T>,
+  ): Promise<T> {
+    return this.localCache.getOrLoad(
+      key,
+      {
+        ...options,
+        onBackgroundError:
+          options.onBackgroundError ??
+          ((error) => {
+            this.logger.warn(`Background cache refresh failed for ${key}: ${String(error)}`);
+          }),
+      },
+      async () => {
+        if (!options.bypassCache && !options.skipRedis && this.isAvailable()) {
+          const cached = await this.get<T>(key);
+          if (cached !== null) {
+            return cached;
+          }
+        }
+
+        const fresh = await loader();
+
+        if (!options.skipRedis && this.isAvailable() && options.ttlMs > 0) {
+          const redisTtlMs = options.ttlMs + (options.staleWhileRevalidateMs ?? 0);
+          void this.set(key, fresh, redisTtlMs);
+        }
+
+        return fresh;
+      },
+    );
+  }
+
   async delete(key: string): Promise<void> {
+    this.localCache.delete(key);
     const client = this.client;
     if (!client) {
       return;
@@ -79,6 +117,7 @@ export class StorefrontCacheService implements OnModuleDestroy {
   }
 
   async deletePattern(pattern: string): Promise<void> {
+    this.localCache.deletePattern(pattern);
     const client = this.client;
     if (!client) {
       return;
@@ -100,6 +139,7 @@ export class StorefrontCacheService implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    this.localCache.clear();
     const client = this.client;
     this.client = undefined;
     client?.disconnect();

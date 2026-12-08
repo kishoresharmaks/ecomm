@@ -26,15 +26,23 @@ import {
   VariantStatus,
 } from "@indihub/database";
 import {
+  isResaleProductCondition,
   isSoldResaleProduct,
   marketplaceProductEssentialFields,
   marketplaceProductRequiredEssentialFields,
   normalizeProductReturnPolicy,
+  productConditionValue,
   productReturnReasons,
   resaleProductConditions,
   type MarketplaceProductEssentialField,
 } from "@indihub/shared-types";
 import type { RequestUser } from "../auth/types/indihub-request";
+import {
+  invalidateCachedPattern,
+  loadCachedResource,
+  LocalResponseCache,
+  stableCacheKeyHash,
+} from "../common/cache/local-response-cache";
 import {
   createdAtCursorOrderBy,
   createdAtCursorWhere,
@@ -228,6 +236,78 @@ const publicProductSelect = {
   },
 } satisfies Prisma.ProductSelect;
 
+const publicProductListSelect = {
+  id: true,
+  sellerId: true,
+  categoryId: true,
+  name: true,
+  slug: true,
+  description: true,
+  status: true,
+  approvalStatus: true,
+  listingMode: true,
+  attributes: true,
+  isFeatured: true,
+  createdAt: true,
+  category: {
+    select: {
+      id: true,
+      parentId: true,
+      name: true,
+      slug: true,
+      description: true,
+      imageUrl: true,
+      sortOrder: true,
+    },
+  },
+  seller: {
+    select: {
+      id: true,
+      storeName: true,
+      slug: true,
+      sellerType: true,
+      profile: {
+        select: {
+          logoUrl: true,
+          contactName: true,
+        },
+      },
+    },
+  },
+  images: {
+    select: {
+      id: true,
+      url: true,
+      altText: true,
+      sortOrder: true,
+      isPrimary: true,
+    },
+    orderBy: [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }],
+    take: 3,
+  },
+  variants: {
+    select: {
+      id: true,
+      variantName: true,
+      pricePaise: true,
+      mrpPaise: true,
+      currency: true,
+      stockQuantity: true,
+      status: true,
+    },
+    orderBy: [{ createdAt: "asc" as const }],
+    take: 4,
+  },
+} satisfies Prisma.ProductSelect;
+
+function compactPublicListAttributes(attributes: Prisma.JsonValue | null | undefined): Prisma.JsonValue | null {
+  const condition = productConditionValue(attributes);
+  if (condition && isResaleProductCondition(condition)) {
+    return { condition };
+  }
+  return null;
+}
+
 const productAutoApproveSettingKey = "products.auto_approve.enabled";
 const defaultProductDeliveryModes = [
   DeliveryMode.STORE_PICKUP,
@@ -268,6 +348,8 @@ type ProductReviewSummary = {
 
 @Injectable()
 export class ProductsService {
+  private readonly localCache = new LocalResponseCache(256);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
@@ -284,57 +366,77 @@ export class ProductsService {
   ) {}
 
   private async invalidateHomepageCache() {
-    if (this.cache.isAvailable()) {
-      await this.cache.deletePattern("home:*");
-    }
+    await Promise.all([
+      invalidateCachedPattern(this.cache, this.localCache, "home:*"),
+      invalidateCachedPattern(this.cache, this.localCache, "products:*"),
+      invalidateCachedPattern(this.cache, this.localCache, "search:*"),
+    ]);
   }
 
   async listPublicProducts(query: ProductQueryDto) {
-    const search = query.search?.trim();
-    if (search) {
-      return this.listPublicProductsByFullTextSearch(query, search);
-    }
+    const cacheKey = `products:list:${stableCacheKeyHash(query)}`;
 
-    if (this.shouldUseCursorPagination(query)) {
-      const { take, cursor } = cursorPaginationFromQuery(query);
-      const rows = await this.findPublicProductListRows(query, take + 1, { cursor });
-      const pageRows = cursorPageFromItems(rows, take);
-      const items = await this.findPublicProductsByIds(pageRows.items.map((row) => row.id));
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      cacheKey,
+      { ttlMs: 15_000, staleWhileRevalidateMs: 60_000 },
+      async () => {
+        const search = query.search?.trim();
+        if (search) {
+          return this.listPublicProductsByFullTextSearch(query, search);
+        }
 
-      return { items, pageInfo: pageRows.pageInfo, limit: take };
-    }
+        if (this.shouldUseCursorPagination(query)) {
+          const { take, cursor } = cursorPaginationFromQuery(query);
+          const rows = await this.findPublicProductListRows(query, take + 1, { cursor });
+          const pageRows = cursorPageFromItems(rows, take);
+          const items = await this.findPublicProductsByIds(pageRows.items.map((row) => row.id));
 
-    const { page, skip, take } = this.pagination(query);
-    const [rows, total] = await Promise.all([
-      this.findPublicProductListRows(query, take, { skip }),
-      this.countPublicProductListRows(query),
-    ]);
-    const items = await this.findPublicProductsByIds(rows.map((row) => row.id));
+          return { items, pageInfo: pageRows.pageInfo, limit: take };
+        }
 
-    return { items, total, page, limit: take };
+        const { page, skip, take } = this.pagination(query);
+        const [rows, total] = await Promise.all([
+          this.findPublicProductListRows(query, take, { skip }),
+          this.countPublicProductListRows(query),
+        ]);
+        const items = await this.findPublicProductsByIds(rows.map((row) => row.id));
+
+        return { items, total, page, limit: take };
+      },
+    );
   }
 
   async getPublicProduct(slug: string) {
-    const product = await this.prisma.client.product.findFirst({
-      where: {
-        slug,
-        deletedAt: null,
-        status: ProductStatus.ACTIVE,
-        approvalStatus: ApprovalStatus.APPROVED,
-        seller: {
-          status: SellerStatus.APPROVED,
-          approvalStatus: ApprovalStatus.APPROVED,
-        },
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      `products:slug:${slug}`,
+      { ttlMs: 30_000, staleWhileRevalidateMs: 120_000 },
+      async () => {
+        const product = await this.prisma.client.product.findFirst({
+          where: {
+            slug,
+            deletedAt: null,
+            status: ProductStatus.ACTIVE,
+            approvalStatus: ApprovalStatus.APPROVED,
+            seller: {
+              status: SellerStatus.APPROVED,
+              approvalStatus: ApprovalStatus.APPROVED,
+            },
+          },
+          select: publicProductSelect,
+        });
+
+        if (!product || isSoldResaleProduct(product)) {
+          throw new NotFoundException("Product not found.");
+        }
+
+        const [decoratedProduct] = await this.decoratePublicProducts([product]);
+        return decoratedProduct ?? product;
       },
-      select: publicProductSelect,
-    });
-
-    if (!product || isSoldResaleProduct(product)) {
-      throw new NotFoundException("Product not found.");
-    }
-
-    const [decoratedProduct] = await this.decoratePublicProducts([product]);
-    return decoratedProduct ?? product;
+    );
   }
 
   async listSellerProducts(actor: RequestUser, query: ProductQueryDto) {
@@ -1335,7 +1437,7 @@ export class ProductsService {
 
     const products = await this.prisma.client.product.findMany({
       where: { id: { in: productIds } },
-      select: publicProductSelect,
+      select: publicProductListSelect,
     });
     const productById = new Map(products.map((product) => [product.id, product]));
 
@@ -1344,18 +1446,26 @@ export class ProductsService {
       return product && !isSoldResaleProduct(product) ? [product] : [];
     });
 
-    return this.decoratePublicProducts(orderedProducts);
+    return this.decoratePublicProducts(orderedProducts, { compactAttributes: true });
   }
 
   private async decoratePublicProducts<T extends {
     id: string;
+    attributes?: Prisma.JsonValue | null;
     variants: Array<{ pricePaise: number } & Record<string, unknown>>;
     deliveryModeOptions?: Array<{ deliveryMode: DeliveryMode; isEnabled?: boolean | null }> | null;
   }>(
     products: T[],
+    options: { compactAttributes?: boolean } = {},
   ) {
-    const decoratedProducts = this.dealPricing ? await this.dealPricing.applyActiveDealsToProducts(products) : products;
-    const reviewSummaries = await this.reviewSummariesForProducts(decoratedProducts.map((product) => product.id));
+    if (!products.length) {
+      return [];
+    }
+
+    const [decoratedProducts, reviewSummaries] = await Promise.all([
+      this.dealPricing ? this.dealPricing.applyActiveDealsToProducts(products) : Promise.resolve(products),
+      this.reviewSummariesForProducts(products.map((product) => product.id)),
+    ]);
 
     return decoratedProducts.map((product) => {
       const readback = this.productReadback(product);
@@ -1369,11 +1479,13 @@ export class ProductsService {
                   contactName: sanitizePublicOwnerName(seller.profile.contactName),
                 }
               : null,
-            user: seller.user
+            ...(seller.user
               ? {
-                  fullName: sanitizePublicOwnerName(seller.user.fullName),
+                  user: {
+                    fullName: sanitizePublicOwnerName(seller.user.fullName),
+                  },
                 }
-              : null,
+              : {}),
           }
         : seller;
 
@@ -1391,6 +1503,9 @@ export class ProductsService {
 
       return {
         ...readback,
+        ...(options.compactAttributes
+          ? { attributes: compactPublicListAttributes(product.attributes) }
+          : {}),
         seller: sanitizedSeller,
         variants: sanitizedVariants,
         reviewSummary: reviewSummaries.get(product.id) ?? this.emptyReviewSummary(),

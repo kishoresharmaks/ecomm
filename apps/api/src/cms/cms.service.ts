@@ -1,6 +1,11 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ApprovalStatus, CategoryStatus, ContentStatus, Prisma, ProductStatus, SellerStatus, SeoEntityType } from "@indihub/database";
 import type { RequestUser } from "../auth/types/indihub-request";
+import {
+  invalidateCachedPattern,
+  loadCachedResource,
+  LocalResponseCache,
+} from "../common/cache/local-response-cache";
 import { paginationFromQuery } from "../common/pagination";
 import { createSlug } from "../common/slug";
 import { PrismaService } from "../prisma/prisma.service";
@@ -112,6 +117,7 @@ function jsonRecord(value: Prisma.JsonValue): Record<string, unknown> {
 @Injectable()
 export class CmsService {
   private readonly logger = new Logger(CmsService.name);
+  private readonly localCache = new LocalResponseCache(256);
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -119,30 +125,45 @@ export class CmsService {
   ) {}
 
   private async invalidateHomepageCache() {
-    if (this.cache.isAvailable()) {
-      await this.cache.deletePattern("home:*");
-    }
+    await Promise.all([
+      invalidateCachedPattern(this.cache, this.localCache, "home:*"),
+      invalidateCachedPattern(this.cache, this.localCache, "cms:*"),
+    ]);
   }
 
   listPublishedBanners() {
-    const now = new Date();
-    return this.publicCmsRead("published banners", () => this.prisma.client.banner.findMany({
-      where: {
-        status: ContentStatus.PUBLISHED,
-        AND: [
-          { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
-          { OR: [{ endsAt: null }, { endsAt: { gte: now } }] }
-        ]
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      "cms:banners:published",
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      () => {
+        const now = new Date();
+        return this.publicCmsRead("published banners", () => this.prisma.client.banner.findMany({
+          where: {
+            status: ContentStatus.PUBLISHED,
+            AND: [
+              { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+              { OR: [{ endsAt: null }, { endsAt: { gte: now } }] }
+            ]
+          },
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }]
+        }), []);
       },
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }]
-    }), []);
+    );
   }
 
   async listPublishedHomepageSections(options: PublishedHomepageSectionOptions = {}) {
-    const sections = await this.publicCmsRead("published homepage sections", () => this.prisma.client.homepageSection.findMany({
-      where: { status: { in: [ContentStatus.PUBLISHED, ContentStatus.SCHEDULED] } },
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }]
-    }), []);
+    const sections = await loadCachedResource(
+      this.cache,
+      this.localCache,
+      "cms:homepage-sections:published",
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      () => this.publicCmsRead("published homepage sections", () => this.prisma.client.homepageSection.findMany({
+        where: { status: { in: [ContentStatus.PUBLISHED, ContentStatus.SCHEDULED] } },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }]
+      }), []),
+    );
 
     if (options.includeInactiveSchedule) {
       return sections;
@@ -152,38 +173,52 @@ export class CmsService {
   }
 
   async getPublishedPage(slug: string) {
-    const page = await this.prisma.client.cmsPage.findFirst({
-      where: {
-        slug,
-        status: ContentStatus.PUBLISHED,
-        deletedAt: null
-      }
-    });
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      `cms:page:${slug}`,
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      async () => {
+        const page = await this.prisma.client.cmsPage.findFirst({
+          where: {
+            slug,
+            status: ContentStatus.PUBLISHED,
+            deletedAt: null
+          }
+        });
 
-    if (!page) {
-      throw new NotFoundException("Published page not found.");
-    }
+        if (!page) {
+          throw new NotFoundException("Published page not found.");
+        }
 
-    return page;
+        return page;
+      },
+    );
   }
 
   listPublishedPages() {
-    return this.prisma.client.cmsPage.findMany({
-      where: {
-        status: ContentStatus.PUBLISHED,
-        deletedAt: null
-      },
-      select: {
-        id: true,
-        slug: true,
-        title: true,
-        content: true,
-        status: true,
-        publishedAt: true,
-        updatedAt: true
-      },
-      orderBy: { updatedAt: "desc" }
-    });
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      "cms:pages:published",
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      () => this.prisma.client.cmsPage.findMany({
+        where: {
+          status: ContentStatus.PUBLISHED,
+          deletedAt: null
+        },
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          content: true,
+          status: true,
+          publishedAt: true,
+          updatedAt: true
+        },
+        orderBy: { updatedAt: "desc" }
+      }),
+    );
   }
 
   async resolveSeoEntry(query: Pick<SeoEntryQueryDto, "entityType" | "entityId" | "routePath">) {
@@ -217,10 +252,17 @@ export class CmsService {
       throw new BadRequestException("Provide entityType, entityId, or routePath to resolve SEO.");
     }
 
-    return this.prisma.client.seoEntry.findFirst({
-      where: { OR: clauses },
-      orderBy: [{ entityId: "desc" }, { updatedAt: "desc" }]
-    });
+    const cacheKey = `cms:seo:${query.entityType ?? ""}:${query.entityId ?? ""}:${routePath ?? ""}`;
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      cacheKey,
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      () => this.prisma.client.seoEntry.findFirst({
+        where: { OR: clauses },
+        orderBy: [{ entityId: "desc" }, { updatedAt: "desc" }]
+      }),
+    );
   }
 
   async listAdminSeoEntries(query: SeoEntryQueryDto) {
@@ -260,6 +302,7 @@ export class CmsService {
     const seoEntry = await this.prisma.client.seoEntry.create({ data });
     await this.audit(actor, "cms.seo.created", "seo_entry", seoEntry.id, undefined, seoEntry);
     await this.recordRevision(actor, "seo_entry", seoEntry.id, "created", seoEntry);
+    await this.invalidateHomepageCache();
     return seoEntry;
   }
 
@@ -299,6 +342,7 @@ export class CmsService {
     });
     await this.audit(actor, "cms.seo.updated", "seo_entry", seoEntry.id, existing, seoEntry);
     await this.recordRevision(actor, "seo_entry", seoEntry.id, "updated", seoEntry);
+    await this.invalidateHomepageCache();
     return seoEntry;
   }
 
@@ -310,6 +354,7 @@ export class CmsService {
     });
     await this.audit(actor, "cms.seo.archived", "seo_entry", seoEntry.id, existing, seoEntry);
     await this.recordRevision(actor, "seo_entry", seoEntry.id, "archived", seoEntry);
+    await this.invalidateHomepageCache();
     return seoEntry;
   }
 
@@ -497,11 +542,17 @@ export class CmsService {
 
   async listPublishedMenuItems(area = "header") {
     const menuArea = this.normalizeMenuArea(area);
-    return this.publicCmsRead(`published ${menuArea} menu items`, () => this.prisma.client.cmsMenuItem.findMany({
-      where: { area: menuArea, parentId: null, status: ContentStatus.PUBLISHED },
-      include: { children: { where: { status: ContentStatus.PUBLISHED }, orderBy: [{ sortOrder: "asc" }, { label: "asc" }] } },
-      orderBy: [{ sortOrder: "asc" }, { label: "asc" }]
-    }), []);
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      `cms:menus:${menuArea}`,
+      { ttlMs: 60_000, staleWhileRevalidateMs: 300_000 },
+      () => this.publicCmsRead(`published ${menuArea} menu items`, () => this.prisma.client.cmsMenuItem.findMany({
+        where: { area: menuArea, parentId: null, status: ContentStatus.PUBLISHED },
+        include: { children: { where: { status: ContentStatus.PUBLISHED }, orderBy: [{ sortOrder: "asc" }, { label: "asc" }] } },
+        orderBy: [{ sortOrder: "asc" }, { label: "asc" }]
+      }), []),
+    );
   }
 
   private async publicCmsRead<T>(label: string, operation: () => Promise<T>, fallback: T) {
@@ -839,25 +890,34 @@ export class CmsService {
   }
 
   async listPublishedAnnouncements(targetAudience?: string) {
-    if (targetAudience === "SELLER_DASHBOARD") {
-      await this.ensureDefaultSellerAnnouncement();
-    }
-    const now = new Date();
-    const audienceFilter: Prisma.CmsAnnouncementWhereInput = targetAudience
-      ? { targetAudience: { in: [targetAudience, "ALL"] } }
-      : { targetAudience: { in: ["STOREFRONT", "ALL"] } };
+    const cacheKey = `cms:announcements:${targetAudience ?? "STOREFRONT"}`;
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      cacheKey,
+      { ttlMs: 30_000, staleWhileRevalidateMs: 120_000 },
+      async () => {
+        if (targetAudience === "SELLER_DASHBOARD") {
+          await this.ensureDefaultSellerAnnouncement();
+        }
+        const now = new Date();
+        const audienceFilter: Prisma.CmsAnnouncementWhereInput = targetAudience
+          ? { targetAudience: { in: [targetAudience, "ALL"] } }
+          : { targetAudience: { in: ["STOREFRONT", "ALL"] } };
 
-    return this.publicCmsRead(`published announcements (${targetAudience ?? "STOREFRONT"})`, () => this.prisma.client.cmsAnnouncement.findMany({
-      where: {
-        status: ContentStatus.PUBLISHED,
-        ...audienceFilter,
-        AND: [
-          { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
-          { OR: [{ endsAt: null }, { endsAt: { gte: now } }] }
-        ]
+        return this.publicCmsRead(`published announcements (${targetAudience ?? "STOREFRONT"})`, () => this.prisma.client.cmsAnnouncement.findMany({
+          where: {
+            status: ContentStatus.PUBLISHED,
+            ...audienceFilter,
+            AND: [
+              { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+              { OR: [{ endsAt: null }, { endsAt: { gte: now } }] }
+            ]
+          },
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }]
+        }), []);
       },
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }]
-    }), []);
+    );
   }
 
   private async ensureDefaultSellerAnnouncement() {
@@ -970,17 +1030,25 @@ export class CmsService {
   }
 
   listPublishedPopupAnnouncements() {
-    const now = new Date();
-    return this.publicCmsRead("published popup announcements", () => this.prisma.client.cmsPopupAnnouncement.findMany({
-      where: {
-        status: { in: [ContentStatus.PUBLISHED, ContentStatus.SCHEDULED] },
-        AND: [
-          { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
-          { OR: [{ endsAt: null }, { endsAt: { gte: now } }] }
-        ]
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      "cms:popup-announcements:published",
+      { ttlMs: 30_000, staleWhileRevalidateMs: 120_000 },
+      () => {
+        const now = new Date();
+        return this.publicCmsRead("published popup announcements", () => this.prisma.client.cmsPopupAnnouncement.findMany({
+          where: {
+            status: { in: [ContentStatus.PUBLISHED, ContentStatus.SCHEDULED] },
+            AND: [
+              { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+              { OR: [{ endsAt: null }, { endsAt: { gte: now } }] }
+            ]
+          },
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }]
+        }), []);
       },
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }]
-    }), []);
+    );
   }
 
   getAdminPopupAnnouncement(id: string) {

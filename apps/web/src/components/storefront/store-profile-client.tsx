@@ -34,6 +34,7 @@ import {
   variantBaseMrp,
   variantBaseOriginalPrice,
   variantBasePrice,
+  type PaginatedProducts,
   type ProductSummary,
   type StoreProfile,
 } from "@/lib/storefront-api";
@@ -56,9 +57,11 @@ const vendorHeroVisualSrc = "/brand/vendor-page-logo.webp";
 export function StoreProfileClient({
   slug,
   initialStore,
+  initialProducts,
 }: {
   slug: string;
   initialStore?: StoreProfile | null;
+  initialProducts?: PaginatedProducts | null;
 }) {
   const queryClient = useQueryClient();
   const customerAuth = useCustomerAuth();
@@ -69,11 +72,14 @@ export function StoreProfileClient({
     queryKey: ["store-profile", slug],
     queryFn: () => getStoreProfile(slug),
     initialData: initialStore ?? undefined,
+    staleTime: 60_000,
     retry: false,
   });
   const productsQuery = useQuery({
     queryKey: ["products", "store", storeQuery.data?.id],
     queryFn: () => listProducts({ sellerId: storeQuery.data?.id ?? "", limit: 24 }),
+    initialData: initialProducts ?? undefined,
+    staleTime: 60_000,
     enabled: Boolean(storeQuery.data?.id),
   });
   const servicesQuery = useQuery({
