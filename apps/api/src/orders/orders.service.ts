@@ -50,6 +50,7 @@ import {
 } from "@indihub/database";
 import { normalizeProductReturnPolicy } from "@indihub/shared-types";
 import type { RequestUser } from "../auth/types/indihub-request";
+import { LocalResponseCache } from "../common/cache/local-response-cache";
 import { assertCheckoutDeliveryServiceable } from "../checkout/checkout-serviceability";
 import { CheckoutPricingService } from "../checkout/checkout-pricing.service";
 import {
@@ -321,6 +322,70 @@ const orderInclude = {
     orderBy: { createdAt: "desc" as const },
   },
 };
+
+const adminOrderListInclude = {
+  customer: {
+    include: {
+      user: {
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          fullName: true,
+        },
+      },
+    },
+  },
+  items: {
+    select: {
+      id: true,
+      productNameSnapshot: true,
+      seller: {
+        select: {
+          id: true,
+          storeName: true,
+        },
+      },
+    },
+    orderBy: { createdAt: "asc" as const },
+  },
+  sellerSplits: {
+    select: {
+      id: true,
+      seller: {
+        select: {
+          id: true,
+          storeName: true,
+        },
+      },
+    },
+    orderBy: { createdAt: "asc" as const },
+  },
+  deliveryDetail: {
+    select: {
+      deliveryMode: true,
+    },
+  },
+  payments: {
+    select: {
+      id: true,
+      provider: true,
+      method: true,
+      status: true,
+    },
+    orderBy: { createdAt: "desc" as const },
+  },
+  refundRequests: {
+    where: {
+      status: { not: RefundRequestStatus.CANCELLED },
+    },
+    select: {
+      id: true,
+      status: true,
+    },
+    orderBy: { createdAt: "desc" as const },
+  },
+} satisfies Prisma.OrderInclude;
 
 const EWAY_BILL_THRESHOLD_PAISE = 5_000_000;
 const EWAY_BILL_REQUIRED_DELIVERY_STATUSES = new Set<DeliveryStatus>([
@@ -614,6 +679,7 @@ type DeliveryPartnerWalletReadClient = Pick<
 @Injectable()
 export class OrdersService {
   private readonly logger = new Logger(OrdersService.name);
+  private readonly adminSummaryCache = new LocalResponseCache(8);
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -1691,74 +1757,80 @@ export class OrdersService {
   }
 
   async listAdminOrders(query: OrderQueryDto) {
-    return this.listOrders(this.orderQueryWhere(query), query);
+    return this.listOrdersWithInclude(this.orderQueryWhere(query), query, adminOrderListInclude);
   }
 
   async getAdminOrderSummary() {
-    const [
-      totalOrders,
-      pendingOrders,
-      completedOrders,
-      inDeliveryOrders,
-      cancelledOrders,
-      refundedOrders,
-    ] = await Promise.all([
-      this.prisma.client.order.count(),
-      this.prisma.client.order.count({
-        where: {
-          orderStatus: { in: [OrderStatus.PLACED, OrderStatus.CONFIRMED] },
-        },
-      }),
-      this.prisma.client.order.count({
-        where: {
-          orderStatus: OrderStatus.DELIVERED,
-        },
-      }),
-      this.prisma.client.order.count({
-        where: {
-          orderStatus: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELIVERED] },
-          deliveryStatus: {
-            in: [DeliveryStatus.PACKED, DeliveryStatus.DISPATCHED, DeliveryStatus.IN_TRANSIT],
-          },
-        },
-      }),
-      this.prisma.client.order.count({
-        where: {
-          orderStatus: OrderStatus.CANCELLED,
-        },
-      }),
-      this.prisma.client.order.count({
-        where: {
-          OR: [
-            { paymentStatus: PaymentStatus.REFUNDED },
-            { payments: { some: { status: PaymentStatus.REFUNDED } } },
-            {
-              refundRequests: {
-                some: {
-                  status: {
-                    in: [
-                      RefundRequestStatus.SUCCESS,
-                      RefundRequestStatus.APPROVED,
-                      RefundRequestStatus.PROCESSING,
-                    ],
-                  },
-                },
+    return this.adminSummaryCache.getOrLoad(
+      "admin:orders:summary",
+      { ttlMs: 15_000, staleWhileRevalidateMs: 45_000 },
+      async () => {
+        const [
+          totalOrders,
+          pendingOrders,
+          completedOrders,
+          inDeliveryOrders,
+          cancelledOrders,
+          refundedOrders,
+        ] = await Promise.all([
+          this.prisma.client.order.count(),
+          this.prisma.client.order.count({
+            where: {
+              orderStatus: { in: [OrderStatus.PLACED, OrderStatus.CONFIRMED] },
+            },
+          }),
+          this.prisma.client.order.count({
+            where: {
+              orderStatus: OrderStatus.DELIVERED,
+            },
+          }),
+          this.prisma.client.order.count({
+            where: {
+              orderStatus: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELIVERED] },
+              deliveryStatus: {
+                in: [DeliveryStatus.PACKED, DeliveryStatus.DISPATCHED, DeliveryStatus.IN_TRANSIT],
               },
             },
-          ],
-        },
-      }),
-    ]);
+          }),
+          this.prisma.client.order.count({
+            where: {
+              orderStatus: OrderStatus.CANCELLED,
+            },
+          }),
+          this.prisma.client.order.count({
+            where: {
+              OR: [
+                { paymentStatus: PaymentStatus.REFUNDED },
+                { payments: { some: { status: PaymentStatus.REFUNDED } } },
+                {
+                  refundRequests: {
+                    some: {
+                      status: {
+                        in: [
+                          RefundRequestStatus.SUCCESS,
+                          RefundRequestStatus.APPROVED,
+                          RefundRequestStatus.PROCESSING,
+                        ],
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          }),
+        ]);
 
-    return {
-      totalOrders,
-      pendingOrders,
-      completedOrders,
-      inDeliveryOrders,
-      cancelledOrders,
-      refundedOrders,
-      generatedAt: new Date().toISOString(),
-    };
+        return {
+          totalOrders,
+          pendingOrders,
+          completedOrders,
+          inDeliveryOrders,
+          cancelledOrders,
+          refundedOrders,
+          generatedAt: new Date().toISOString(),
+        };
+      },
+    );
   }
 
   async getAdminOrder(orderNumber: string) {
@@ -8279,12 +8351,20 @@ export class OrdersService {
   }
 
   private async listOrders(where: Prisma.OrderWhereInput, query: OrderQueryDto) {
+    return this.listOrdersWithInclude(where, query, orderInclude);
+  }
+
+  private async listOrdersWithInclude<TInclude extends Prisma.OrderInclude>(
+    where: Prisma.OrderWhereInput,
+    query: OrderQueryDto,
+    include: TInclude,
+  ) {
     if (query.cursor) {
       const { take, cursor } = cursorPaginationFromQuery(query);
       const cursorWhere = createdAtCursorWhere(cursor) as Prisma.OrderWhereInput | undefined;
       const items = await this.prisma.client.order.findMany({
         where: cursorWhere ? { AND: [where, cursorWhere] } : where,
-        include: orderInclude,
+        include,
         orderBy: createdAtCursorOrderBy(),
         take: take + 1,
       });
@@ -8295,14 +8375,16 @@ export class OrdersService {
 
     const { page, skip, take } = paginationFromQuery(query);
 
-    const items = await this.prisma.client.order.findMany({
-      where,
-      include: orderInclude,
-      orderBy: createdAtCursorOrderBy(),
-      skip,
-      take,
-    });
-    const total = await this.prisma.client.order.count({ where });
+    const [items, total] = await Promise.all([
+      this.prisma.client.order.findMany({
+        where,
+        include,
+        orderBy: createdAtCursorOrderBy(),
+        skip,
+        take,
+      }),
+      this.prisma.client.order.count({ where }),
+    ]);
 
     return { items, total, page, limit: take };
   }

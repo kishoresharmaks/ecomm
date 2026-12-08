@@ -53,17 +53,16 @@ export class SellerCashReceivablesService {
         : {}),
     };
     const { page, skip, take } = paginationFromQuery(query, { defaultLimit: 20, maxLimit: 100 });
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.sellerCashReceivable.findMany({
+    const [items, total] = await Promise.all([
+      this.prisma.client.sellerCashReceivable.findMany({
         where,
         include: this.receivableListInclude(),
         orderBy: createdAtCursorOrderBy(),
         skip,
         take,
-      });
-      const total = await tx.sellerCashReceivable.count({ where });
-      return [items, total] as const;
-    });
+      }),
+      this.prisma.client.sellerCashReceivable.count({ where }),
+    ]);
     return { items, total, page, limit: take };
   }
 

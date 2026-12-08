@@ -162,8 +162,8 @@ export class SellerSubscriptionsService {
         : {}),
     };
 
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.sellerSubscriptionPlan.findMany({
+    const [items, total] = await Promise.all([
+      this.prisma.client.sellerSubscriptionPlan.findMany({
         where,
         include: {
           _count: {
@@ -176,11 +176,9 @@ export class SellerSubscriptionsService {
         orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
         skip,
         take,
-      });
-      const total = await tx.sellerSubscriptionPlan.count({ where });
-
-      return [items, total] as const;
-    });
+      }),
+      this.prisma.client.sellerSubscriptionPlan.count({ where }),
+    ]);
 
     return { items, total, page, limit: take };
   }

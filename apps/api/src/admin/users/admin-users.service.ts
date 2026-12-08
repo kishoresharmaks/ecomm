@@ -121,18 +121,16 @@ export class AdminUsersService {
         : {})
     };
 
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.user.findMany({
+    const [items, total] = await Promise.all([
+      this.prisma.client.user.findMany({
         where,
         include: userInclude,
         orderBy: { createdAt: "desc" },
         skip,
         take
-      });
-      const total = await tx.user.count({ where });
-
-      return [items, total] as const;
-    });
+      }),
+      this.prisma.client.user.count({ where }),
+    ]);
 
     return { items: items.map((item) => this.userReadback(item)), total, page, limit: take };
   }

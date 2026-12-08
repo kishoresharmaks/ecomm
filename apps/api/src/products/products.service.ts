@@ -474,14 +474,16 @@ export class ProductsService {
     }
 
     const { page, skip, take } = this.pagination(query);
-    const items = await this.prisma.client.product.findMany({
-      where,
-      include: productInclude,
-      orderBy: createdAtCursorOrderBy(),
-      skip,
-      take,
-    });
-    const total = await this.prisma.client.product.count({ where });
+    const [items, total] = await Promise.all([
+      this.prisma.client.product.findMany({
+        where,
+        include: productInclude,
+        orderBy: createdAtCursorOrderBy(),
+        skip,
+        take,
+      }),
+      this.prisma.client.product.count({ where }),
+    ]);
 
     return { items: items.map((item) => this.productReadback(item)), total, page, limit: take };
   }
@@ -1104,14 +1106,16 @@ export class ProductsService {
     }
 
     const { page, skip, take } = this.pagination(query);
-    const items = await this.prisma.client.product.findMany({
-      where,
-      include: productInclude,
-      orderBy: createdAtCursorOrderBy(),
-      skip,
-      take,
-    });
-    const total = await this.prisma.client.product.count({ where });
+    const [items, total] = await Promise.all([
+      this.prisma.client.product.findMany({
+        where,
+        include: productInclude,
+        orderBy: createdAtCursorOrderBy(),
+        skip,
+        take,
+      }),
+      this.prisma.client.product.count({ where }),
+    ]);
 
     return { items: items.map((item) => this.productReadback(item)), total, page, limit: take };
   }

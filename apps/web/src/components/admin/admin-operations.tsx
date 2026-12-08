@@ -2518,6 +2518,7 @@ export function AdminOrdersPageClient() {
   const summaryQuery = useQuery({
     queryKey: ["admin-orders-summary", auth.authHeaders],
     enabled: Boolean(auth.authHeaders.bearerToken),
+    staleTime: 30_000,
     queryFn: () =>
       indihubFetch<AdminOrderSummaryRecord>(
         "/api/admin/orders/summary",
@@ -18699,6 +18700,7 @@ function useAdminList<T>(
   return useQuery({
     queryKey: [key, authHeaders, search, fixedParamsKey, page, limit],
     enabled: Boolean(authHeaders.bearerToken),
+    staleTime: 20_000,
     queryFn: () => indihubFetch<PageResult<T> | T[]>(queryPath, undefined, authHeaders),
   });
 }

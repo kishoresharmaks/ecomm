@@ -39,6 +39,7 @@ import {
 } from "@indihub/database";
 import { Buffer } from "node:buffer";
 import type { RequestUser } from "../auth/types/indihub-request";
+import { LocalResponseCache, stableCacheKeyHash } from "../common/cache/local-response-cache";
 import {
   createdAtCursorOrderBy,
   createdAtCursorWhere,
@@ -417,6 +418,7 @@ export type UploadedB2BPurchaseOrderFile = {
 @Injectable()
 export class B2BService {
   private broadcaster: B2BRealtimeBroadcaster | null = null;
+  private readonly analyticsCache = new LocalResponseCache(32);
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -1077,135 +1079,145 @@ export class B2BService {
     if ((from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime()))) {
       throw new BadRequestException("Use valid ISO date values for from and to.");
     }
-    const createdAt: Prisma.DateTimeFilter = {
-      ...(from ? { gte: from } : {}),
-      ...(to ? { lte: to } : {}),
-    };
-    const enquiryWhere: Prisma.B2BEnquiryWhereInput = {
-      ...(from || to ? { createdAt } : {}),
-    };
-    const orderWhere: Prisma.B2BOrderWhereInput = {
-      ...(from || to ? { createdAt } : {}),
-    };
+    const cacheKey = `b2b:analytics:${stableCacheKeyHash({
+      from: from ? from.toISOString() : null,
+      to: to ? to.toISOString() : null,
+    })}`;
+    return this.analyticsCache.getOrLoad(
+      cacheKey,
+      { ttlMs: 20_000, staleWhileRevalidateMs: 60_000 },
+      async () => {
+        const createdAt: Prisma.DateTimeFilter = {
+          ...(from ? { gte: from } : {}),
+          ...(to ? { lte: to } : {}),
+        };
+        const enquiryWhere: Prisma.B2BEnquiryWhereInput = {
+          ...(from || to ? { createdAt } : {}),
+        };
+        const orderWhere: Prisma.B2BOrderWhereInput = {
+          ...(from || to ? { createdAt } : {}),
+        };
 
-    const [
-      totalEnquiries,
-      confirmedOrders,
-      orderAggregate,
-      messagesByEnquiry,
-      statusRows,
-      offPlatformRiskCount,
-      topBuyerOrders,
-      topSellerOrders,
-    ] = await Promise.all([
-      this.prisma.client.b2BEnquiry.count({ where: enquiryWhere }),
-      this.prisma.client.b2BOrder.count({ where: orderWhere }),
-      this.prisma.client.b2BOrder.aggregate({
-        where: orderWhere,
-        _avg: { subtotalPaise: true },
-        _sum: { commissionAmountPaise: true, subtotalPaise: true },
-      }),
-      this.prisma.client.b2BEnquiryMessage.groupBy({
-        by: ["enquiryId"],
-        where: from || to ? { enquiry: enquiryWhere } : {},
-        _count: { id: true },
-      }),
-      this.prisma.client.b2BEnquiry.groupBy({
-        by: ["status"],
-        where: enquiryWhere,
-        _count: { id: true },
-      }),
-      this.prisma.client.b2BEnquiry.count({
-        where: {
-          ...enquiryWhere,
-          status: B2BEnquiryStatus.CANCELLED,
-          messages: { some: {} },
-          b2bOrder: null,
-        },
-      }),
-      this.prisma.client.b2BOrder.groupBy({
-        by: ["businessBuyerId"],
-        where: orderWhere,
-        _sum: { subtotalPaise: true },
-        _count: { id: true },
-        orderBy: { _sum: { subtotalPaise: "desc" } },
-        take: 10,
-      }),
-      this.prisma.client.b2BOrder.groupBy({
-        by: ["sellerId"],
-        where: { ...orderWhere, sellerId: { not: null } },
-        _sum: { subtotalPaise: true },
-        _count: { id: true },
-        orderBy: { _sum: { subtotalPaise: "desc" } },
-        take: 10,
-      }),
-    ]);
-
-    const [buyers, sellers] = await Promise.all([
-      topBuyerOrders.length
-        ? this.prisma.client.businessBuyer.findMany({
-            where: { id: { in: topBuyerOrders.map((row) => row.businessBuyerId) } },
-            include: { user: true },
-          })
-        : Promise.resolve([]),
-      topSellerOrders.length
-        ? this.prisma.client.seller.findMany({
+        const [
+          totalEnquiries,
+          confirmedOrders,
+          orderAggregate,
+          messagesByEnquiry,
+          statusRows,
+          offPlatformRiskCount,
+          topBuyerOrders,
+          topSellerOrders,
+        ] = await Promise.all([
+          this.prisma.client.b2BEnquiry.count({ where: enquiryWhere }),
+          this.prisma.client.b2BOrder.count({ where: orderWhere }),
+          this.prisma.client.b2BOrder.aggregate({
+            where: orderWhere,
+            _avg: { subtotalPaise: true },
+            _sum: { commissionAmountPaise: true, subtotalPaise: true },
+          }),
+          this.prisma.client.b2BEnquiryMessage.groupBy({
+            by: ["enquiryId"],
+            where: from || to ? { enquiry: enquiryWhere } : {},
+            _count: { id: true },
+          }),
+          this.prisma.client.b2BEnquiry.groupBy({
+            by: ["status"],
+            where: enquiryWhere,
+            _count: { id: true },
+          }),
+          this.prisma.client.b2BEnquiry.count({
             where: {
-              id: {
-                in: topSellerOrders
-                  .map((row) => row.sellerId)
-                  .filter((sellerId): sellerId is string => Boolean(sellerId)),
-              },
+              ...enquiryWhere,
+              status: B2BEnquiryStatus.CANCELLED,
+              messages: { some: {} },
+              b2bOrder: null,
             },
-            include: { user: true },
-          })
-        : Promise.resolve([]),
-    ]);
+          }),
+          this.prisma.client.b2BOrder.groupBy({
+            by: ["businessBuyerId"],
+            where: orderWhere,
+            _sum: { subtotalPaise: true },
+            _count: { id: true },
+            orderBy: { _sum: { subtotalPaise: "desc" } },
+            take: 10,
+          }),
+          this.prisma.client.b2BOrder.groupBy({
+            by: ["sellerId"],
+            where: { ...orderWhere, sellerId: { not: null } },
+            _sum: { subtotalPaise: true },
+            _count: { id: true },
+            orderBy: { _sum: { subtotalPaise: "desc" } },
+            take: 10,
+          }),
+        ]);
 
-    const buyersById = new Map(buyers.map((buyer) => [buyer.id, buyer]));
-    const sellersById = new Map(sellers.map((seller) => [seller.id, seller]));
-    const totalMessageCount = messagesByEnquiry.reduce((sum, row) => sum + row._count.id, 0);
-    const enquiriesByStatus = Object.values(B2BEnquiryStatus).reduce(
-      (accumulator, status) => ({ ...accumulator, [status]: 0 }),
-      {} as Record<B2BEnquiryStatus, number>,
+        const [buyers, sellers] = await Promise.all([
+          topBuyerOrders.length
+            ? this.prisma.client.businessBuyer.findMany({
+                where: { id: { in: topBuyerOrders.map((row) => row.businessBuyerId) } },
+                include: { user: true },
+              })
+            : Promise.resolve([]),
+          topSellerOrders.length
+            ? this.prisma.client.seller.findMany({
+                where: {
+                  id: {
+                    in: topSellerOrders
+                      .map((row) => row.sellerId)
+                      .filter((sellerId): sellerId is string => Boolean(sellerId)),
+                  },
+                },
+                include: { user: true },
+              })
+            : Promise.resolve([]),
+        ]);
+
+        const buyersById = new Map(buyers.map((buyer) => [buyer.id, buyer]));
+        const sellersById = new Map(sellers.map((seller) => [seller.id, seller]));
+        const totalMessageCount = messagesByEnquiry.reduce((sum, row) => sum + row._count.id, 0);
+        const enquiriesByStatus = Object.values(B2BEnquiryStatus).reduce(
+          (accumulator, status) => ({ ...accumulator, [status]: 0 }),
+          {} as Record<B2BEnquiryStatus, number>,
+        );
+        for (const row of statusRows) {
+          enquiriesByStatus[row.status] = row._count.id;
+        }
+
+        return {
+          totalEnquiries,
+          confirmedOrders,
+          conversionRate: totalEnquiries ? confirmedOrders / totalEnquiries : 0,
+          averageOrderValuePaise: Math.round(Number(orderAggregate._avg.subtotalPaise ?? 0)),
+          totalCommissionEarnedPaise: orderAggregate._sum.commissionAmountPaise ?? 0,
+          totalConfirmedOrderValuePaise: orderAggregate._sum.subtotalPaise ?? 0,
+          averageNegotiationMessages: messagesByEnquiry.length
+            ? totalMessageCount / messagesByEnquiry.length
+            : 0,
+          offPlatformRiskCount,
+          enquiriesByStatus,
+          topBuyers: topBuyerOrders.map((row) => {
+            const buyer = buyersById.get(row.businessBuyerId);
+            return {
+              id: row.businessBuyerId,
+              companyName: buyer?.companyName ?? "Business buyer",
+              email: buyer?.user.email ?? null,
+              confirmedOrderValuePaise: row._sum.subtotalPaise ?? 0,
+              orderCount: row._count.id,
+            };
+          }),
+          topSellers: topSellerOrders.map((row) => {
+            const seller = row.sellerId ? sellersById.get(row.sellerId) : null;
+            return {
+              id: row.sellerId,
+              storeName: seller?.storeName ?? "Seller",
+              email: seller?.user.email ?? null,
+              confirmedOrderValuePaise: row._sum.subtotalPaise ?? 0,
+              orderCount: row._count.id,
+            };
+          }),
+        };
+      },
     );
-    for (const row of statusRows) {
-      enquiriesByStatus[row.status] = row._count.id;
-    }
-
-    return {
-      totalEnquiries,
-      confirmedOrders,
-      conversionRate: totalEnquiries ? confirmedOrders / totalEnquiries : 0,
-      averageOrderValuePaise: Math.round(Number(orderAggregate._avg.subtotalPaise ?? 0)),
-      totalCommissionEarnedPaise: orderAggregate._sum.commissionAmountPaise ?? 0,
-      totalConfirmedOrderValuePaise: orderAggregate._sum.subtotalPaise ?? 0,
-      averageNegotiationMessages: messagesByEnquiry.length
-        ? totalMessageCount / messagesByEnquiry.length
-        : 0,
-      offPlatformRiskCount,
-      enquiriesByStatus,
-      topBuyers: topBuyerOrders.map((row) => {
-        const buyer = buyersById.get(row.businessBuyerId);
-        return {
-          id: row.businessBuyerId,
-          companyName: buyer?.companyName ?? "Business buyer",
-          email: buyer?.user.email ?? null,
-          confirmedOrderValuePaise: row._sum.subtotalPaise ?? 0,
-          orderCount: row._count.id,
-        };
-      }),
-      topSellers: topSellerOrders.map((row) => {
-        const seller = row.sellerId ? sellersById.get(row.sellerId) : null;
-        return {
-          id: row.sellerId,
-          storeName: seller?.storeName ?? "Seller",
-          email: seller?.user.email ?? null,
-          confirmedOrderValuePaise: row._sum.subtotalPaise ?? 0,
-          orderCount: row._count.id,
-        };
-      }),
-    };
   }
 
   async listMyB2BOrders(actor: RequestUser, query: B2BOrderQueryDto) {
@@ -2564,28 +2576,32 @@ export class B2BService {
 
     const { page, skip, take } = paginationFromQuery(query);
 
-    const items = await this.prisma.client.b2BEnquiry.findMany({
-      where,
-      include: enquiryInclude,
-      orderBy: createdAtCursorOrderBy(),
-      skip,
-      take,
-    });
-    const total = await this.prisma.client.b2BEnquiry.count({ where });
+    const [items, total] = await Promise.all([
+      this.prisma.client.b2BEnquiry.findMany({
+        where,
+        include: enquiryInclude,
+        orderBy: createdAtCursorOrderBy(),
+        skip,
+        take,
+      }),
+      this.prisma.client.b2BEnquiry.count({ where }),
+    ]);
 
     return { items, total, page, limit: take };
   }
 
   private async listB2BOrders(where: Prisma.B2BOrderWhereInput, query: B2BOrderQueryDto) {
     const { page, skip, take } = paginationFromQuery(query);
-    const rawItems = await this.prisma.client.b2BOrder.findMany({
-      where,
-      include: b2bOrderInclude,
-      orderBy: { createdAt: "desc" },
-      skip,
-      take,
-    });
-    const total = await this.prisma.client.b2BOrder.count({ where });
+    const [rawItems, total] = await Promise.all([
+      this.prisma.client.b2BOrder.findMany({
+        where,
+        include: b2bOrderInclude,
+        orderBy: { createdAt: "desc" },
+        skip,
+        take,
+      }),
+      this.prisma.client.b2BOrder.count({ where }),
+    ]);
 
     return { items: rawItems.map((item) => this.decorateB2BOrder(item)), total, page, limit: take };
   }

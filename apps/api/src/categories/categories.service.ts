@@ -174,21 +174,28 @@ export class CategoriesService {
   }
 
   listAdminCategories(): Promise<unknown> {
-    return this.prisma.client.category.findMany({
-      where: {
-        deletedAt: null
-      },
-      include: {
-        productTemplate: {
-          include: this.productTemplateInclude
-        },
-        parent: true,
-        _count: {
-          select: { children: true, products: true }
-        }
-      },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }]
-    });
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      "categories:admin",
+      { ttlMs: 30_000, staleWhileRevalidateMs: 120_000 },
+      () =>
+        this.prisma.client.category.findMany({
+          where: {
+            deletedAt: null
+          },
+          include: {
+            productTemplate: {
+              include: this.productTemplateInclude
+            },
+            parent: true,
+            _count: {
+              select: { children: true, products: true }
+            }
+          },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }]
+        }),
+    );
   }
 
   async createCategory(dto: CreateCategoryDto, actor: RequestUser) {

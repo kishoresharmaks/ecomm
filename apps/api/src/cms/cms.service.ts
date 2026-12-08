@@ -285,13 +285,11 @@ export class CmsService {
         : {})
     };
 
-    const [items, total, duplicates] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.seoEntry.findMany({ where, orderBy: { updatedAt: "desc" }, skip, take });
-      const total = await tx.seoEntry.count({ where });
-      const duplicates = await this.findSeoDuplicates(tx);
-
-      return [items, total, duplicates] as const;
-    });
+    const [items, total, duplicates] = await Promise.all([
+      this.prisma.client.seoEntry.findMany({ where, orderBy: { updatedAt: "desc" }, skip, take }),
+      this.prisma.client.seoEntry.count({ where }),
+      this.findSeoDuplicates(),
+    ]);
 
     return { items, total, page, limit: take, duplicates };
   }
@@ -359,34 +357,39 @@ export class CmsService {
   }
 
   async getSeoOverview() {
-    const [total, published, draft, review, scheduled, lowScore, redirects, media, duplicates] = await this.prisma.client.$transaction(
-      async (tx) => {
-        const total = await tx.seoEntry.count();
-        const published = await tx.seoEntry.count({ where: { status: ContentStatus.PUBLISHED } });
-        const draft = await tx.seoEntry.count({ where: { status: ContentStatus.DRAFT } });
-        const review = await tx.seoEntry.count({ where: { status: ContentStatus.IN_REVIEW } });
-        const scheduled = await tx.seoEntry.count({ where: { status: ContentStatus.SCHEDULED } });
-        const lowScore = await tx.seoEntry.count({ where: { seoScore: { lt: 70 }, status: { not: ContentStatus.ARCHIVED } } });
-        const redirects = await tx.cmsRedirect.count({ where: { enabled: true } });
-        const media = await tx.cmsMediaAsset.count();
-        const duplicates = await this.findSeoDuplicates(tx);
+    return loadCachedResource(
+      this.cache,
+      this.localCache,
+      "cms:seo:overview",
+      { ttlMs: 15_000, staleWhileRevalidateMs: 45_000 },
+      async () => {
+        const [total, published, draft, review, scheduled, lowScore, redirects, media, duplicates] =
+          await Promise.all([
+            this.prisma.client.seoEntry.count(),
+            this.prisma.client.seoEntry.count({ where: { status: ContentStatus.PUBLISHED } }),
+            this.prisma.client.seoEntry.count({ where: { status: ContentStatus.DRAFT } }),
+            this.prisma.client.seoEntry.count({ where: { status: ContentStatus.IN_REVIEW } }),
+            this.prisma.client.seoEntry.count({ where: { status: ContentStatus.SCHEDULED } }),
+            this.prisma.client.seoEntry.count({ where: { seoScore: { lt: 70 }, status: { not: ContentStatus.ARCHIVED } } }),
+            this.prisma.client.cmsRedirect.count({ where: { enabled: true } }),
+            this.prisma.client.cmsMediaAsset.count(),
+            this.findSeoDuplicates(),
+          ]);
 
-        return [total, published, draft, review, scheduled, lowScore, redirects, media, duplicates] as const;
-      }
+        return {
+          total,
+          published,
+          draft,
+          inReview: review,
+          scheduled,
+          lowScore,
+          redirects,
+          media,
+          duplicateCount: duplicates.length,
+          duplicates
+        };
+      },
     );
-
-    return {
-      total,
-      published,
-      draft,
-      inReview: review,
-      scheduled,
-      lowScore,
-      redirects,
-      media,
-      duplicateCount: duplicates.length,
-      duplicates
-    };
   }
 
   async listAdminRedirects(query: CmsRedirectQueryDto) {
@@ -402,12 +405,10 @@ export class CmsService {
           }
         : {})
     };
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.cmsRedirect.findMany({ where, orderBy: { updatedAt: "desc" }, skip, take });
-      const total = await tx.cmsRedirect.count({ where });
-
-      return [items, total] as const;
-    });
+    const [items, total] = await Promise.all([
+      this.prisma.client.cmsRedirect.findMany({ where, orderBy: { updatedAt: "desc" }, skip, take }),
+      this.prisma.client.cmsRedirect.count({ where }),
+    ]);
     return { items, total, page, limit: take };
   }
 
@@ -460,12 +461,10 @@ export class CmsService {
           }
         : {})
     };
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.cmsMediaAsset.findMany({ where, orderBy: { updatedAt: "desc" }, skip, take });
-      const total = await tx.cmsMediaAsset.count({ where });
-
-      return [items, total] as const;
-    });
+    const [items, total] = await Promise.all([
+      this.prisma.client.cmsMediaAsset.findMany({ where, orderBy: { updatedAt: "desc" }, skip, take }),
+      this.prisma.client.cmsMediaAsset.count({ where }),
+    ]);
     return { items, total, page, limit: take };
   }
 
@@ -633,12 +632,10 @@ export class CmsService {
       ...(query.entityType ? { entityType: query.entityType } : {}),
       ...(query.entityId ? { entityId: query.entityId } : {})
     };
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.cmsRevision.findMany({ where, orderBy: { createdAt: "desc" }, skip, take });
-      const total = await tx.cmsRevision.count({ where });
-
-      return [items, total] as const;
-    });
+    const [items, total] = await Promise.all([
+      this.prisma.client.cmsRevision.findMany({ where, orderBy: { createdAt: "desc" }, skip, take }),
+      this.prisma.client.cmsRevision.count({ where }),
+    ]);
     return { items, total, page, limit: take };
   }
 
@@ -682,12 +679,10 @@ export class CmsService {
         : {})
     };
 
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.cmsPage.findMany({ where, orderBy: { updatedAt: "desc" }, skip, take });
-      const total = await tx.cmsPage.count({ where });
-
-      return [items, total] as const;
-    });
+    const [items, total] = await Promise.all([
+      this.prisma.client.cmsPage.findMany({ where, orderBy: { updatedAt: "desc" }, skip, take }),
+      this.prisma.client.cmsPage.count({ where }),
+    ]);
 
     return { items, total, page, limit: take };
   }
@@ -757,12 +752,10 @@ export class CmsService {
       ...(query.status ? { status: query.status } : {}),
       ...(query.search ? { title: { contains: query.search, mode: "insensitive" } } : {})
     };
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.banner.findMany({ where, orderBy: [{ sortOrder: "asc" }, { updatedAt: "desc" }], skip, take });
-      const total = await tx.banner.count({ where });
-
-      return [items, total] as const;
-    });
+    const [items, total] = await Promise.all([
+      this.prisma.client.banner.findMany({ where, orderBy: [{ sortOrder: "asc" }, { updatedAt: "desc" }], skip, take }),
+      this.prisma.client.banner.count({ where }),
+    ]);
     return { items, total, page, limit: take };
   }
 
@@ -847,17 +840,15 @@ export class CmsService {
       ...(query.status ? { status: query.status } : {}),
       ...(query.search ? { title: { contains: query.search, mode: "insensitive" } } : {})
     };
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.homepageSection.findMany({
+    const [items, total] = await Promise.all([
+      this.prisma.client.homepageSection.findMany({
         where,
         orderBy: [{ sortOrder: "asc" }, { updatedAt: "desc" }],
         skip,
         take
-      });
-      const total = await tx.homepageSection.count({ where });
-
-      return [items, total] as const;
-    });
+      }),
+      this.prisma.client.homepageSection.count({ where }),
+    ]);
     return { items, total, page, limit: take };
   }
 
@@ -876,12 +867,10 @@ export class CmsService {
           }
         : {}),
     };
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.cmsAnnouncement.findMany({ where, orderBy: [{ sortOrder: "asc" }, { updatedAt: "desc" }], skip, take });
-      const total = await tx.cmsAnnouncement.count({ where });
-
-      return [items, total] as const;
-    });
+    const [items, total] = await Promise.all([
+      this.prisma.client.cmsAnnouncement.findMany({ where, orderBy: [{ sortOrder: "asc" }, { updatedAt: "desc" }], skip, take }),
+      this.prisma.client.cmsAnnouncement.count({ where }),
+    ]);
     return { items, total, page, limit: take };
   }
 
@@ -1016,16 +1005,15 @@ export class CmsService {
       ...(query.status ? { status: query.status } : {}),
       ...(query.search ? { title: { contains: query.search, mode: "insensitive" } } : {})
     };
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.cmsPopupAnnouncement.findMany({
+    const [items, total] = await Promise.all([
+      this.prisma.client.cmsPopupAnnouncement.findMany({
         where,
         orderBy: [{ sortOrder: "asc" }, { updatedAt: "desc" }],
         skip,
         take,
-      });
-      const total = await tx.cmsPopupAnnouncement.count({ where });
-      return [items, total] as const;
-    });
+      }),
+      this.prisma.client.cmsPopupAnnouncement.count({ where }),
+    ]);
     return { items, total, page, limit: take };
   }
 
@@ -1467,7 +1455,7 @@ export class CmsService {
     }
   }
 
-  private async findSeoDuplicates(tx: Prisma.TransactionClient) {
+  private async findSeoDuplicates(tx: Prisma.TransactionClient = this.prisma.client) {
     const entries = await tx.seoEntry.findMany({
       where: { status: { not: ContentStatus.ARCHIVED } },
       select: { metaTitle: true, metaDescription: true }

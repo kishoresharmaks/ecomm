@@ -247,7 +247,7 @@ describe("ReportsService", () => {
       platformFeePaise: 2000,
       netPayablePaise: 90600
     });
-    expect(calculator.calculateSplit).toHaveBeenCalledWith(recentSplit, tx);
+    expect(calculator.calculateSplit).toHaveBeenCalledWith(recentSplit, prisma.client);
   });
 
   it("calculates seller reports overview commission and net payable before payout stamping", async () => {
@@ -299,7 +299,7 @@ describe("ReportsService", () => {
     expect(result.tcsPaise).toBe(500);
     expect(result.totalDeductionsPaise).toBe(9400);
     expect(result.netSalesPaise).toBe(90600);
-    expect(calculator.calculateSplit).toHaveBeenCalledWith(freshSplit, tx);
+    expect(calculator.calculateSplit).toHaveBeenCalledWith(freshSplit, prisma.client);
   });
 
   it("converts seller report overview amounts into the seller operating currency", async () => {
@@ -762,15 +762,16 @@ function createMarketService(overrides: { currency?: string; countryCode?: strin
 function createPrisma(tx: ReturnType<typeof createReportsTx>) {
   return {
     client: {
+      ...tx,
       seller: {
         findUnique: vi.fn(),
-        findMany: tx.seller.findMany
+        findMany: tx.seller.findMany,
+        count: tx.seller.count,
       },
       product: {
-        findMany: tx.product.findMany
+        findMany: tx.product.findMany,
+        count: tx.product.count,
       },
-      orderSellerSplit: tx.orderSellerSplit,
-      taxDocument: tx.taxDocument,
       $transaction: vi.fn(async (callback: (transactionClient: typeof tx) => Promise<unknown>) => callback(tx))
     }
   };

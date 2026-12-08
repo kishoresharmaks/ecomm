@@ -93,17 +93,16 @@ export class SellerSettlementsService {
     }
 
     const { page, skip, take } = paginationFromQuery(query, { defaultLimit: 20, maxLimit: 100 });
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.sellerSettlementRun.findMany({
+    const [items, total] = await Promise.all([
+      this.prisma.client.sellerSettlementRun.findMany({
         where,
         include: this.runListInclude(),
         orderBy: createdAtCursorOrderBy(),
         skip,
         take
-      });
-      const total = await tx.sellerSettlementRun.count({ where });
-      return [items, total] as const;
-    });
+      }),
+      this.prisma.client.sellerSettlementRun.count({ where }),
+    ]);
 
     return { items, total, page, limit: take };
   }

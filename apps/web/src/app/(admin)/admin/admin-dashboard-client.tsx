@@ -128,12 +128,14 @@ export function AdminDashboardClient() {
   const dashboardQuery = useQuery({
     queryKey: ["admin-dashboard", auth.authHeaders],
     enabled: auth.isAuthenticated,
+    staleTime: 30_000,
     queryFn: () =>
       indihubFetch<AdminDashboardSummary>("/api/admin/dashboard", undefined, auth.authHeaders),
   });
   const salesQuery = useQuery({
     queryKey: ["admin-dashboard-sales", auth.authHeaders, monthRange],
     enabled: auth.isAuthenticated,
+    staleTime: 30_000,
     queryFn: () =>
       indihubFetch<SalesReport>(
         `/api/admin/reports/sales?${monthRange}`,
@@ -144,6 +146,7 @@ export function AdminDashboardClient() {
   const supportQuery = useQuery({
     queryKey: ["admin-dashboard-support", auth.authHeaders],
     enabled: auth.isAuthenticated,
+    staleTime: 30_000,
     queryFn: () =>
       indihubFetch<PageResult<SupportSignal>>(
         "/api/admin/support-requests?limit=6",

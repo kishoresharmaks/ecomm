@@ -85,8 +85,8 @@ export class AuditService {
     }
 
     const { page, skip, take } = paginationFromQuery(query, { defaultLimit: 50 });
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.auditLog.findMany({
+    const [items, total] = await Promise.all([
+      this.prisma.client.auditLog.findMany({
         where,
         include: {
           actor: {
@@ -102,11 +102,9 @@ export class AuditService {
         orderBy: createdAtCursorOrderBy(),
         skip,
         take
-      });
-      const total = await tx.auditLog.count({ where });
-
-      return [items, total] as const;
-    });
+      }),
+      this.prisma.client.auditLog.count({ where }),
+    ]);
 
     return { items, total, page, limit: take };
   }

@@ -17,6 +17,7 @@ import {
   reportExportTablePage,
 } from "@indihub/database";
 import type { RequestUser } from "../auth/types/indihub-request";
+import { LocalResponseCache, stableCacheKeyHash } from "../common/cache/local-response-cache";
 import { FinanceCalculatorService } from "../finance/finance-calculator.service";
 import { MarketService, type MarketCurrencySnapshot } from "../market/market.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -69,6 +70,7 @@ const sellerLedgerMoneyFields = ["debitPaise", "creditPaise", "balanceAfterPaise
 @Injectable()
 export class ReportsService {
   private readonly gstCompliance: GstComplianceService;
+  private readonly adminReportCache = new LocalResponseCache(32);
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -81,89 +83,97 @@ export class ReportsService {
   }
 
   async overview(query: ReportQueryDto) {
-    const createdAt = this.dateRange(query);
-    const orderWhere: Prisma.OrderWhereInput = createdAt ? { createdAt } : {};
-    const b2bWhere: Prisma.B2BEnquiryWhereInput = createdAt ? { createdAt } : {};
-    const supportWhere: Prisma.SupportRequestWhereInput = createdAt ? { createdAt } : {};
-    const [sales, orders, customers, sellers, products, b2bEnquiries, supportRequests] = await this.prisma.client.$transaction(async (tx) => {
-      const sales = await tx.order.aggregate({
-        where: { ...orderWhere, orderStatus: { not: OrderStatus.CANCELLED } },
-        _sum: { totalPaise: true, subtotalPaise: true, shippingPaise: true },
-        _count: true
-      });
-      const orders = await tx.order.groupBy({
-        by: ["orderStatus"],
-        where: orderWhere,
-        _count: true
-      });
-      const customers = await tx.customer.count();
-      const sellers = await tx.seller.count();
-      const products = await tx.product.count({ where: { deletedAt: null } });
-      const b2bEnquiries = await tx.b2BEnquiry.count({ where: b2bWhere });
-      const supportRequests = await tx.supportRequest.count({ where: supportWhere });
+    return this.adminReportCache.getOrLoad(
+      `reports:overview:${stableCacheKeyHash(query)}`,
+      { ttlMs: 15_000, staleWhileRevalidateMs: 45_000 },
+      async () => {
+        const createdAt = this.dateRange(query);
+        const orderWhere: Prisma.OrderWhereInput = createdAt ? { createdAt } : {};
+        const b2bWhere: Prisma.B2BEnquiryWhereInput = createdAt ? { createdAt } : {};
+        const supportWhere: Prisma.SupportRequestWhereInput = createdAt ? { createdAt } : {};
+        const [sales, orders, customers, sellers, products, b2bEnquiries, supportRequests] = await Promise.all([
+          this.prisma.client.order.aggregate({
+            where: { ...orderWhere, orderStatus: { not: OrderStatus.CANCELLED } },
+            _sum: { totalPaise: true, subtotalPaise: true, shippingPaise: true },
+            _count: true
+          }),
+          this.prisma.client.order.groupBy({
+            by: ["orderStatus"],
+            where: orderWhere,
+            _count: true
+          }),
+          this.prisma.client.customer.count(),
+          this.prisma.client.seller.count(),
+          this.prisma.client.product.count({ where: { deletedAt: null } }),
+          this.prisma.client.b2BEnquiry.count({ where: b2bWhere }),
+          this.prisma.client.supportRequest.count({ where: supportWhere }),
+        ]);
 
-      return [sales, orders, customers, sellers, products, b2bEnquiries, supportRequests] as const;
-    });
-
-    return {
-      totals: {
-        revenuePaise: sales._sum?.totalPaise ?? 0,
-        subtotalPaise: sales._sum?.subtotalPaise ?? 0,
-        shippingPaise: sales._sum?.shippingPaise ?? 0,
-        orderCount: sales._count,
-        customers,
-        sellers,
-        products,
-        b2bEnquiries,
-        supportRequests
+        return {
+          totals: {
+            revenuePaise: sales._sum?.totalPaise ?? 0,
+            subtotalPaise: sales._sum?.subtotalPaise ?? 0,
+            shippingPaise: sales._sum?.shippingPaise ?? 0,
+            orderCount: sales._count,
+            customers,
+            sellers,
+            products,
+            b2bEnquiries,
+            supportRequests
+          },
+          ordersByStatus: orders
+        };
       },
-      ordersByStatus: orders
-    };
+    );
   }
 
   async sales(query: ReportQueryDto) {
-    const createdAt = this.dateRange(query);
-    const orderWhere = this.reportableOrderWhere(createdAt);
-    const paymentWhere: Prisma.PaymentWhereInput = { order: orderWhere };
-    const [summary, payments, recentOrders] = await this.prisma.client.$transaction(async (tx) => {
-      const summary = await tx.order.aggregate({
-        where: orderWhere,
-        _sum: { totalPaise: true, subtotalPaise: true, shippingPaise: true },
-        _count: true
-      });
-      const payments = await tx.payment.groupBy({
-        by: ["status", "provider"],
-        where: paymentWhere,
-        _sum: { amountPaise: true },
-        _count: true
-      });
-      const recentOrders = await tx.order.findMany({
-        where: orderWhere,
-        orderBy: { createdAt: "desc" },
-        take: 25,
-        include: { customer: { include: { user: true } } }
-      });
+    return this.adminReportCache.getOrLoad(
+      `reports:sales:${stableCacheKeyHash(query)}`,
+      { ttlMs: 15_000, staleWhileRevalidateMs: 45_000 },
+      async () => {
+        const createdAt = this.dateRange(query);
+        const orderWhere = this.reportableOrderWhere(createdAt);
+        const paymentWhere: Prisma.PaymentWhereInput = { order: orderWhere };
+        const [summary, payments, recentOrders] = await Promise.all([
+          this.prisma.client.order.aggregate({
+            where: orderWhere,
+            _sum: { totalPaise: true, subtotalPaise: true, shippingPaise: true },
+            _count: true
+          }),
+          this.prisma.client.payment.groupBy({
+            by: ["status", "provider"],
+            where: paymentWhere,
+            _sum: { amountPaise: true },
+            _count: true
+          }),
+          this.prisma.client.order.findMany({
+            where: orderWhere,
+            orderBy: { createdAt: "desc" },
+            take: 25,
+            include: { customer: { include: { user: true } } }
+          }),
+        ]);
 
-      return [summary, payments, recentOrders] as const;
-    });
-
-    return {
-      summary: {
-        totalPaise: summary._sum?.totalPaise ?? 0,
-        subtotalPaise: summary._sum?.subtotalPaise ?? 0,
-        shippingPaise: summary._sum?.shippingPaise ?? 0,
-        orderCount: summary._count
+        return {
+          summary: {
+            totalPaise: summary._sum?.totalPaise ?? 0,
+            subtotalPaise: summary._sum?.subtotalPaise ?? 0,
+            shippingPaise: summary._sum?.shippingPaise ?? 0,
+            orderCount: summary._count
+          },
+          payments,
+          recentOrders
+        };
       },
-      payments,
-      recentOrders
-    };
+    );
   }
 
   async sellers(query: ReportQueryDto) {
     const createdAt = this.dateRange(query);
     const splitWhere: Prisma.OrderSellerSplitWhereInput = { order: this.reportableOrderWhere(createdAt) };
-    const [sellerGroups, pendingSellers, approvedSellers] = await this.prisma.client.$transaction(async (tx) => {
-      const sellerGroups = await tx.orderSellerSplit.groupBy({
+    const [sellerGroups, pendingSellers, approvedSellers] = await Promise.all([
+      this.prisma.client.orderSellerSplit.groupBy({
         by: ["sellerId"],
         where: splitWhere,
         _count: true,
@@ -176,12 +186,10 @@ export class ReportsService {
           }
         },
         take: 50
-      });
-      const pendingSellers = await tx.seller.count({ where: { approvalStatus: ApprovalStatus.PENDING_APPROVAL, deletedAt: null } });
-      const approvedSellers = await tx.seller.count({ where: { approvalStatus: ApprovalStatus.APPROVED, deletedAt: null } });
-
-      return [sellerGroups, pendingSellers, approvedSellers] as const;
-    });
+      }),
+      this.prisma.client.seller.count({ where: { approvalStatus: ApprovalStatus.PENDING_APPROVAL, deletedAt: null } }),
+      this.prisma.client.seller.count({ where: { approvalStatus: ApprovalStatus.APPROVED, deletedAt: null } }),
+    ]);
 
     const sellers = await this.prisma.client.seller.findMany({
       where: { id: { in: sellerGroups.map((group) => group.sellerId) } },
@@ -203,10 +211,10 @@ export class ReportsService {
   async products(query: ReportQueryDto) {
     const createdAt = this.dateRange(query);
     const orderItemWhere: Prisma.OrderItemWhereInput = { order: this.reportableOrderWhere(createdAt) };
-    const [pendingProducts, activeProducts, lowStockProducts, productGroups] = await this.prisma.client.$transaction(async (tx) => {
-      const pendingProducts = await tx.product.count({ where: { approvalStatus: ApprovalStatus.PENDING_APPROVAL, deletedAt: null } });
-      const activeProducts = await tx.product.count({ where: { status: ProductStatus.ACTIVE, deletedAt: null } });
-      const lowStockProducts = await tx.productVariant.findMany({
+    const [pendingProducts, activeProducts, lowStockProducts, productGroups] = await Promise.all([
+      this.prisma.client.product.count({ where: { approvalStatus: ApprovalStatus.PENDING_APPROVAL, deletedAt: null } }),
+      this.prisma.client.product.count({ where: { status: ProductStatus.ACTIVE, deletedAt: null } }),
+      this.prisma.client.productVariant.findMany({
         where: {
           stockQuantity: { lte: 5 },
           status: VariantStatus.ACTIVE,
@@ -215,8 +223,8 @@ export class ReportsService {
         include: { product: true },
         take: 25,
         orderBy: { stockQuantity: "asc" }
-      });
-      const productGroups = await tx.orderItem.groupBy({
+      }),
+      this.prisma.client.orderItem.groupBy({
         by: ["productId"],
         where: orderItemWhere,
         _sum: {
@@ -229,10 +237,8 @@ export class ReportsService {
           }
         },
         take: 50
-      });
-
-      return [pendingProducts, activeProducts, lowStockProducts, productGroups] as const;
-    });
+      }),
+    ]);
 
     const products = await this.prisma.client.product.findMany({
       where: { id: { in: productGroups.map((group) => group.productId) } },
@@ -260,31 +266,29 @@ export class ReportsService {
       status: { not: B2BEnquiryStatus.CANCELLED }
     };
     const supportWhere: Prisma.SupportRequestWhereInput = createdAt ? { createdAt } : {};
-    const [b2bByStatus, supportByStatus, recentB2B, recentSupport] = await this.prisma.client.$transaction(async (tx) => {
-      const b2bByStatus = await tx.b2BEnquiry.groupBy({
+    const [b2bByStatus, supportByStatus, recentB2B, recentSupport] = await Promise.all([
+      this.prisma.client.b2BEnquiry.groupBy({
         by: ["status"],
         where: b2bWhere,
         _count: true
-      });
-      const supportByStatus = await tx.supportRequest.groupBy({
+      }),
+      this.prisma.client.supportRequest.groupBy({
         by: ["status"],
         where: supportWhere,
         _count: true
-      });
-      const recentB2B = await tx.b2BEnquiry.findMany({
+      }),
+      this.prisma.client.b2BEnquiry.findMany({
         where: activeB2BWhere,
         include: { businessBuyer: true, product: true, seller: true },
         orderBy: { createdAt: "desc" },
         take: 25
-      });
-      const recentSupport = await tx.supportRequest.findMany({
+      }),
+      this.prisma.client.supportRequest.findMany({
         where: supportWhere,
         orderBy: { createdAt: "desc" },
         take: 25
-      });
-
-      return [b2bByStatus, supportByStatus, recentB2B, recentSupport] as const;
-    });
+      }),
+    ]);
 
     return {
       b2bByStatus,
@@ -356,6 +360,16 @@ export class ReportsService {
       deletedAt: null
     };
 
+    const lowStockWhere: Prisma.ProductVariantWhereInput = {
+      stockQuantity: { lte: 5 },
+      status: VariantStatus.ACTIVE,
+      product: {
+        sellerId: seller.id,
+        status: ProductStatus.ACTIVE,
+        deletedAt: null
+      }
+    };
+
     const [
       summary,
       splits,
@@ -375,9 +389,9 @@ export class ReportsService {
       servicePayments,
       servicePaymentsByStatus,
       recentServiceBookings,
-      calculatedSplitFinance,
-    ] = await this.prisma.client.$transaction(async (tx) => {
-      const summary = await tx.orderSellerSplit.aggregate({
+      unstampedFinanceSplits,
+    ] = await Promise.all([
+      this.prisma.client.orderSellerSplit.aggregate({
         where: splitWhere,
         _count: true,
         _sum: {
@@ -391,8 +405,8 @@ export class ReportsService {
           couponAdjustmentPaise: true,
           refundAdjustmentPaise: true
         }
-      });
-      const splits = await tx.orderSellerSplit.findMany({
+      }),
+      this.prisma.client.orderSellerSplit.findMany({
         where: splitWhere,
         include: {
           order: {
@@ -408,37 +422,28 @@ export class ReportsService {
         },
         orderBy: { createdAt: "desc" },
         take: 50
-      });
-      const products = await tx.product.count({
+      }),
+      this.prisma.client.product.count({
         where: { sellerId: seller.id, deletedAt: null }
-      });
-      const lowStockWhere: Prisma.ProductVariantWhereInput = {
-        stockQuantity: { lte: 5 },
-        status: VariantStatus.ACTIVE,
-        product: {
-          sellerId: seller.id,
-          status: ProductStatus.ACTIVE,
-          deletedAt: null
-        }
-      };
-      const lowStockCount = await tx.productVariant.count({
+      }),
+      this.prisma.client.productVariant.count({
         where: lowStockWhere
-      });
-      const lowStockProducts = await tx.productVariant.findMany({
+      }),
+      this.prisma.client.productVariant.findMany({
         where: lowStockWhere,
         include: { product: true },
         take: 25,
         orderBy: { stockQuantity: "asc" }
-      });
-      const b2bEnquiries = await tx.b2BEnquiry.count({
+      }),
+      this.prisma.client.b2BEnquiry.count({
         where: b2bEnquiryWhere
-      });
-      const b2bEnquiriesByStatus = await tx.b2BEnquiry.groupBy({
+      }),
+      this.prisma.client.b2BEnquiry.groupBy({
         by: ["status"],
         where: b2bEnquiryWhere,
         _count: true
-      });
-      const b2bOrders = await tx.b2BOrder.aggregate({
+      }),
+      this.prisma.client.b2BOrder.aggregate({
         where: reportableB2BOrderWhere,
         _count: true,
         _sum: {
@@ -448,8 +453,8 @@ export class ReportsService {
           commissionAmountPaise: true,
           sellerPayoutAmountPaise: true
         }
-      });
-      const b2bOrdersByStatus = await tx.b2BOrder.groupBy({
+      }),
+      this.prisma.client.b2BOrder.groupBy({
         by: ["status"],
         where: b2bOrderWhere,
         _count: true,
@@ -457,8 +462,8 @@ export class ReportsService {
           buyerPayableAmountPaise: true,
           sellerPayoutAmountPaise: true
         }
-      });
-      const b2bOrdersByPaymentStatus = await tx.b2BOrder.groupBy({
+      }),
+      this.prisma.client.b2BOrder.groupBy({
         by: ["paymentStatus"],
         where: b2bOrderWhere,
         _count: true,
@@ -466,8 +471,8 @@ export class ReportsService {
           paidAmountPaise: true,
           buyerPayableAmountPaise: true
         }
-      });
-      const recentB2BOrders = await tx.b2BOrder.findMany({
+      }),
+      this.prisma.client.b2BOrder.findMany({
         where: b2bOrderWhere,
         include: {
           businessBuyer: true,
@@ -475,26 +480,26 @@ export class ReportsService {
         },
         orderBy: { createdAt: "desc" },
         take: 10
-      });
-      const serviceListings = await tx.serviceListing.count({
+      }),
+      this.prisma.client.serviceListing.count({
         where: serviceListingWhere
-      });
-      const activeServiceListings = await tx.serviceListing.count({
+      }),
+      this.prisma.client.serviceListing.count({
         where: {
           ...serviceListingWhere,
           status: ServiceListingStatus.ACTIVE,
           approvalStatus: ApprovalStatus.APPROVED
         }
-      });
-      const serviceBookings = await tx.serviceBooking.aggregate({
+      }),
+      this.prisma.client.serviceBooking.aggregate({
         where: reportableServiceBookingWhere,
         _count: true,
         _sum: {
           totalPayablePaise: true,
           paidAmountPaise: true
         }
-      });
-      const serviceBookingsByStatus = await tx.serviceBooking.groupBy({
+      }),
+      this.prisma.client.serviceBooking.groupBy({
         by: ["status"],
         where: serviceBookingWhere,
         _count: true,
@@ -502,8 +507,8 @@ export class ReportsService {
           totalPayablePaise: true,
           paidAmountPaise: true
         }
-      });
-      const servicePayments = await tx.servicePayment.aggregate({
+      }),
+      this.prisma.client.servicePayment.aggregate({
         where: {
           sellerId: seller.id,
           status: PaymentStatus.PAID,
@@ -513,8 +518,8 @@ export class ReportsService {
         _sum: {
           amountPaise: true
         }
-      });
-      const servicePaymentsByStatus = await tx.servicePayment.groupBy({
+      }),
+      this.prisma.client.servicePayment.groupBy({
         by: ["status"],
         where: {
           sellerId: seller.id,
@@ -524,8 +529,8 @@ export class ReportsService {
         _sum: {
           amountPaise: true
         }
-      });
-      const recentServiceBookings = await tx.serviceBooking.findMany({
+      }),
+      this.prisma.client.serviceBooking.findMany({
         where: serviceBookingWhere,
         include: {
           listing: {
@@ -549,8 +554,8 @@ export class ReportsService {
         },
         orderBy: { createdAt: "desc" },
         take: 10
-      });
-      const unstampedFinanceSplits = await tx.orderSellerSplit.findMany({
+      }),
+      this.prisma.client.orderSellerSplit.findMany({
         where: {
           ...splitWhere,
           sellerSubtotalPaise: { gt: 0 },
@@ -571,48 +576,27 @@ export class ReportsService {
             }
           }
         }
-      });
-      const calculatedSplitFinance = [];
-      for (const split of unstampedFinanceSplits) {
-        const calculation = await this.financeCalculator.calculateSplit(split, tx);
-        calculatedSplitFinance.push({
-          splitId: split.id,
-          commissionPaise: calculation.commissionPaise,
-          gstOnCommissionPaise: calculation.gstOnCommissionPaise,
-          tdsPaise: calculation.tdsPaise,
-          tcsPaise: calculation.tcsPaise,
-          platformFeePaise: calculation.platformFeePaise,
-          netPayablePaise: calculation.netPayablePaise,
-          storedCommissionPaise: split.commissionPaise,
-          storedGstOnCommissionPaise: split.gstOnCommissionPaise,
-          storedTdsPaise: split.tdsPaise,
-          storedTcsPaise: split.tcsPaise,
-          storedPlatformFeePaise: split.platformFeePaise
-        });
-      }
+      }),
+    ]);
 
-      return [
-        summary,
-        splits,
-        products,
-        lowStockCount,
-        lowStockProducts,
-        b2bEnquiries,
-        b2bEnquiriesByStatus,
-        b2bOrders,
-        b2bOrdersByStatus,
-        b2bOrdersByPaymentStatus,
-        recentB2BOrders,
-        serviceListings,
-        activeServiceListings,
-        serviceBookings,
-        serviceBookingsByStatus,
-        servicePayments,
-        servicePaymentsByStatus,
-        recentServiceBookings,
-        calculatedSplitFinance,
-      ] as const;
-    });
+    const calculatedSplitFinance = [];
+    for (const split of unstampedFinanceSplits) {
+      const calculation = await this.financeCalculator.calculateSplit(split, this.prisma.client);
+      calculatedSplitFinance.push({
+        splitId: split.id,
+        commissionPaise: calculation.commissionPaise,
+        gstOnCommissionPaise: calculation.gstOnCommissionPaise,
+        tdsPaise: calculation.tdsPaise,
+        tcsPaise: calculation.tcsPaise,
+        platformFeePaise: calculation.platformFeePaise,
+        netPayablePaise: calculation.netPayablePaise,
+        storedCommissionPaise: split.commissionPaise,
+        storedGstOnCommissionPaise: split.gstOnCommissionPaise,
+        storedTdsPaise: split.tdsPaise,
+        storedTcsPaise: split.tcsPaise,
+        storedPlatformFeePaise: split.platformFeePaise
+      });
+    }
 
     const calculatedFinanceBySplitId = new Map(
       calculatedSplitFinance.map((item) => [item.splitId, item])
@@ -771,15 +755,14 @@ export class ReportsService {
     const splitWhere: Prisma.OrderSellerSplitWhereInput = { sellerId: seller.id, order: this.reportableOrderWhere(createdAt) };
     const b2bWhere: Prisma.B2BOrderWhereInput = { sellerId: seller.id, status: { not: B2BOrderStatus.CANCELLED }, ...(createdAt ? { createdAt } : {}) };
     const returnWhere: Prisma.ReturnRequestWhereInput = { items: { some: { sellerId: seller.id } }, ...(createdAt ? { createdAt } : {}) };
-    const [splitAgg, payoutAgg, lowStockCount, productCount, b2bCount, returnCount] = await this.prisma.client.$transaction(async (tx) => {
-      const splitAgg = await this.effectiveSellerSplitFinance(tx, splitWhere);
-      const payoutAgg = await tx.sellerPayout.aggregate({ where: { sellerId: seller.id, status: SellerPayoutStatus.PAID }, _sum: { netPayablePaise: true }, _count: true });
-      const lowStockCount = await tx.productVariant.count({ where: { stockQuantity: { lte: 5 }, product: { sellerId: seller.id, deletedAt: null } } });
-      const productCount = await tx.product.count({ where: { sellerId: seller.id, deletedAt: null } });
-      const b2bCount = await tx.b2BOrder.count({ where: b2bWhere });
-      const returnCount = await tx.returnRequest.count({ where: returnWhere });
-      return [splitAgg, payoutAgg, lowStockCount, productCount, b2bCount, returnCount] as const;
-    });
+    const [splitAgg, payoutAgg, lowStockCount, productCount, b2bCount, returnCount] = await Promise.all([
+      this.effectiveSellerSplitFinance(this.prisma.client, splitWhere),
+      this.prisma.client.sellerPayout.aggregate({ where: { sellerId: seller.id, status: SellerPayoutStatus.PAID }, _sum: { netPayablePaise: true }, _count: true }),
+      this.prisma.client.productVariant.count({ where: { stockQuantity: { lte: 5 }, product: { sellerId: seller.id, deletedAt: null } } }),
+      this.prisma.client.product.count({ where: { sellerId: seller.id, deletedAt: null } }),
+      this.prisma.client.b2BOrder.count({ where: b2bWhere }),
+      this.prisma.client.returnRequest.count({ where: returnWhere }),
+    ]);
     // Re-derive net sales from effective components (matches finance-calculator formula exactly)
     const netSalesPaise =
       splitAgg.sellerSubtotalPaise -
@@ -828,16 +811,15 @@ export class ReportsService {
     const createdAt = this.dateRange(query);
     const splitWhere: Prisma.OrderSellerSplitWhereInput = { sellerId: seller.id, order: this.reportableOrderWhere(createdAt) };
     const variantWhere: Prisma.ProductVariantWhereInput = { product: { sellerId: seller.id, deletedAt: null } };
-    const [productCount, activeProductCount, variantCount, lowStockCount, lowStockVariants, allVariants, topSoldItems] = await this.prisma.client.$transaction(async (tx) => {
-      const productCount = await tx.product.count({ where: { sellerId: seller.id, deletedAt: null } });
-      const activeProductCount = await tx.product.count({ where: { sellerId: seller.id, status: ProductStatus.ACTIVE, deletedAt: null } });
-      const variantCount = await tx.productVariant.count({ where: variantWhere });
-      const lowStockCount = await tx.productVariant.count({ where: { ...variantWhere, stockQuantity: { lte: 5 } } });
-      const lowStockVariants = await tx.productVariant.findMany({ where: { ...variantWhere, stockQuantity: { lte: 5 } }, include: { product: { select: { id: true, name: true, status: true } } }, orderBy: { stockQuantity: "asc" }, take: 50 });
-      const allVariants = await tx.productVariant.findMany({ where: variantWhere, include: { product: { select: { id: true, name: true, status: true } } }, orderBy: { stockQuantity: "asc" }, take: 100 });
-      const topSoldItems = await tx.orderItem.groupBy({ by: ["productId"], where: { sellerId: seller.id, order: this.reportableOrderWhere(createdAt) }, _sum: { quantity: true, lineTotalPaise: true }, orderBy: { _sum: { quantity: "desc" } }, take: 10 });
-      return [productCount, activeProductCount, variantCount, lowStockCount, lowStockVariants, allVariants, topSoldItems] as const;
-    });
+    const [productCount, activeProductCount, variantCount, lowStockCount, lowStockVariants, allVariants, topSoldItems] = await Promise.all([
+      this.prisma.client.product.count({ where: { sellerId: seller.id, deletedAt: null } }),
+      this.prisma.client.product.count({ where: { sellerId: seller.id, status: ProductStatus.ACTIVE, deletedAt: null } }),
+      this.prisma.client.productVariant.count({ where: variantWhere }),
+      this.prisma.client.productVariant.count({ where: { ...variantWhere, stockQuantity: { lte: 5 } } }),
+      this.prisma.client.productVariant.findMany({ where: { ...variantWhere, stockQuantity: { lte: 5 } }, include: { product: { select: { id: true, name: true, status: true } } }, orderBy: { stockQuantity: "asc" }, take: 50 }),
+      this.prisma.client.productVariant.findMany({ where: variantWhere, include: { product: { select: { id: true, name: true, status: true } } }, orderBy: { stockQuantity: "asc" }, take: 100 }),
+      this.prisma.client.orderItem.groupBy({ by: ["productId"], where: { sellerId: seller.id, order: this.reportableOrderWhere(createdAt) }, _sum: { quantity: true, lineTotalPaise: true }, orderBy: { _sum: { quantity: "desc" } }, take: 10 }),
+    ]);
     const products = await this.prisma.client.product.findMany({ where: { id: { in: topSoldItems.map((i) => i.productId) }, sellerId: seller.id }, select: { id: true, name: true } });
     const productNameMap = new Map(products.map((p) => [p.id, p.name]));
     const splits = await this.prisma.client.orderSellerSplit.findMany({ where: splitWhere, select: { id: true, sellerSubtotalPaise: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 10 });
@@ -864,20 +846,19 @@ export class ReportsService {
     const createdAt = this.dateRange(query);
     const splitWhere: Prisma.OrderSellerSplitWhereInput = { sellerId: seller.id, order: this.reportableOrderWhere(createdAt) };
     const payoutDateWhere = createdAt ? { createdAt } : {};
-    const [splitAgg, eligibleSplits, pendingPayouts, paidPayouts, recentPayouts, ledgerEntries] = await this.prisma.client.$transaction(async (tx) => {
-      const splitAgg = await this.effectiveSellerSplitFinance(tx, splitWhere);
-      const eligibleSplits = await this.effectiveSellerSplitFinance(tx, {
+    const [splitAgg, eligibleSplits, pendingPayouts, paidPayouts, recentPayouts, ledgerEntries] = await Promise.all([
+      this.effectiveSellerSplitFinance(this.prisma.client, splitWhere),
+      this.effectiveSellerSplitFinance(this.prisma.client, {
         sellerId: seller.id,
         settlementStatus: SellerSettlementStatus.ELIGIBLE,
         payoutId: null,
         order: this.reportableOrderWhere(createdAt),
-      });
-      const pendingPayouts = await tx.sellerPayout.aggregate({ where: { sellerId: seller.id, status: { in: [SellerPayoutStatus.PENDING_APPROVAL, SellerPayoutStatus.APPROVED] }, ...payoutDateWhere }, _sum: { netPayablePaise: true }, _count: true });
-      const paidPayouts = await tx.sellerPayout.aggregate({ where: { sellerId: seller.id, status: SellerPayoutStatus.PAID, ...payoutDateWhere }, _sum: { netPayablePaise: true, grossSalesPaise: true }, _count: true });
-      const recentPayouts = await tx.sellerPayout.findMany({ where: { sellerId: seller.id, ...payoutDateWhere }, orderBy: { createdAt: "desc" }, take: 20 });
-      const ledgerEntries = await tx.sellerLedgerEntry.findMany({ where: { sellerId: seller.id, ...(createdAt ? { createdAt } : {}) }, orderBy: { createdAt: "desc" }, take: 20 });
-      return [splitAgg, eligibleSplits, pendingPayouts, paidPayouts, recentPayouts, ledgerEntries] as const;
-    });
+      }),
+      this.prisma.client.sellerPayout.aggregate({ where: { sellerId: seller.id, status: { in: [SellerPayoutStatus.PENDING_APPROVAL, SellerPayoutStatus.APPROVED] }, ...payoutDateWhere }, _sum: { netPayablePaise: true }, _count: true }),
+      this.prisma.client.sellerPayout.aggregate({ where: { sellerId: seller.id, status: SellerPayoutStatus.PAID, ...payoutDateWhere }, _sum: { netPayablePaise: true, grossSalesPaise: true }, _count: true }),
+      this.prisma.client.sellerPayout.findMany({ where: { sellerId: seller.id, ...payoutDateWhere }, orderBy: { createdAt: "desc" }, take: 20 }),
+      this.prisma.client.sellerLedgerEntry.findMany({ where: { sellerId: seller.id, ...(createdAt ? { createdAt } : {}) }, orderBy: { createdAt: "desc" }, take: 20 }),
+    ]);
     // Re-derive net payable from effective components (matches finance-calculator formula exactly)
     const financeNetPayablePaise =
       splitAgg.sellerSubtotalPaise -
@@ -904,12 +885,11 @@ export class ReportsService {
     const market = await this.marketForSeller(seller);
     const createdAt = this.dateRange(query);
     const splitWhere: Prisma.OrderSellerSplitWhereInput = { sellerId: seller.id, order: this.reportableOrderWhere(createdAt) };
-    const [taxAgg, splits] = await this.prisma.client.$transaction(async (tx) => {
-      const taxAgg = await this.effectiveSellerSplitFinance(tx, splitWhere);
-      const splits = await tx.orderSellerSplit.findMany({ where: splitWhere, include: { order: { select: { orderNumber: true, createdAt: true, currency: true } } }, orderBy: { createdAt: "desc" }, take: 100 });
-      const calculatedSplits = await this.applyEffectiveFinanceToSplits(tx, splits);
-      return [taxAgg, calculatedSplits] as const;
-    });
+    const [taxAgg, rawSplits] = await Promise.all([
+      this.effectiveSellerSplitFinance(this.prisma.client, splitWhere),
+      this.prisma.client.orderSellerSplit.findMany({ where: splitWhere, include: { order: { select: { orderNumber: true, createdAt: true, currency: true } } }, orderBy: { createdAt: "desc" }, take: 100 }),
+    ]);
+    const splits = await this.applyEffectiveFinanceToSplits(this.prisma.client, rawSplits);
     // Re-derive net payable from effective components (matches finance-calculator formula exactly)
     const netPayablePaise =
       taxAgg.sellerSubtotalPaise -
@@ -956,25 +936,20 @@ export class ReportsService {
       ...(createdAt ? { returnRequest: { createdAt } } : {})
     };
     const returnWhere: Prisma.ReturnRequestWhereInput = { items: { some: { sellerId: seller.id } }, ...(createdAt ? { createdAt } : {}) };
-    const [requestTotals, recentReturns] = await this.prisma.client.$transaction(async (tx) => {
-      const itemTotals = await tx.returnRequestItem.groupBy({
-        by: ["returnRequestId"],
-        where: returnItemWhere,
-        _count: true,
-        _sum: { requestedRefundPaise: true, approvedRefundPaise: true }
-      });
-      const requestStatuses = itemTotals.length
-        ? await tx.returnRequest.findMany({
+    const itemTotals = await this.prisma.client.returnRequestItem.groupBy({
+      by: ["returnRequestId"],
+      where: returnItemWhere,
+      _count: true,
+      _sum: { requestedRefundPaise: true, approvedRefundPaise: true }
+    });
+    const [requestStatuses, recentReturns] = await Promise.all([
+      itemTotals.length
+        ? this.prisma.client.returnRequest.findMany({
             where: { id: { in: itemTotals.map((item) => item.returnRequestId) } },
             select: { id: true, status: true }
           })
-        : [];
-      const statusByRequestId = new Map(requestStatuses.map((item) => [item.id, item.status]));
-      const requestTotals = itemTotals.map((item) => ({
-        ...item,
-        status: statusByRequestId.get(item.returnRequestId) ?? ReturnRequestStatus.PENDING_REVIEW
-      }));
-      const recentReturns = await tx.returnRequest.findMany({
+        : Promise.resolve([]),
+      this.prisma.client.returnRequest.findMany({
         where: returnWhere,
         include: {
           order: { select: { orderNumber: true } },
@@ -988,9 +963,13 @@ export class ReportsService {
         },
         orderBy: { requestedAt: "desc" },
         take: 50
-      });
-      return [requestTotals, recentReturns] as const;
-    });
+      }),
+    ]);
+    const statusByRequestId = new Map(requestStatuses.map((item) => [item.id, item.status]));
+    const requestTotals = itemTotals.map((item) => ({
+      ...item,
+      status: statusByRequestId.get(item.returnRequestId) ?? ReturnRequestStatus.PENDING_REVIEW
+    }));
     const byStatusMap = new Map<ReturnRequestStatus, { count: number; requestedAmountPaise: number; approvedAmountPaise: number }>();
     for (const request of requestTotals) {
       const current = byStatusMap.get(request.status) ?? { count: 0, requestedAmountPaise: 0, approvedAmountPaise: 0 };

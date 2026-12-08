@@ -63,8 +63,8 @@ export class SellerLedgerService {
       const cursorWhere = createdAtCursorWhere(cursor) as
         | Prisma.SellerLedgerEntryWhereInput
         | undefined;
-      const [items, latest] = await this.prisma.client.$transaction(async (tx) => {
-        const items = await tx.sellerLedgerEntry.findMany({
+      const [items, latest] = await Promise.all([
+        this.prisma.client.sellerLedgerEntry.findMany({
           where: cursorWhere ? { AND: [where, cursorWhere] } : where,
           include: {
             payout: { select: { id: true, payoutNumber: true, status: true } },
@@ -105,22 +105,21 @@ export class SellerLedgerService {
           },
           orderBy: createdAtCursorOrderBy(),
           take: take + 1
-        });
-        const latest = await tx.sellerLedgerEntry.findFirst({
+        }),
+        this.prisma.client.sellerLedgerEntry.findFirst({
           where: { sellerId },
           orderBy: createdAtCursorOrderBy(),
           select: { balanceAfterPaise: true }
-        });
-        return [items, latest] as const;
-      });
+        }),
+      ]);
       const pageResult = cursorPageFromItems(items, take);
 
       return { ...pageResult, limit: take, balancePaise: latest?.balanceAfterPaise ?? 0 };
     }
 
     const { page, skip, take } = paginationFromQuery(query, { defaultLimit: 25, maxLimit: 100 });
-    const [items, total, latest] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.sellerLedgerEntry.findMany({
+    const [items, total, latest] = await Promise.all([
+      this.prisma.client.sellerLedgerEntry.findMany({
         where,
         include: {
           payout: { select: { id: true, payoutNumber: true, status: true } },
@@ -162,15 +161,14 @@ export class SellerLedgerService {
         orderBy: createdAtCursorOrderBy(),
         skip,
         take
-      });
-      const total = await tx.sellerLedgerEntry.count({ where });
-      const latest = await tx.sellerLedgerEntry.findFirst({
+      }),
+      this.prisma.client.sellerLedgerEntry.count({ where }),
+      this.prisma.client.sellerLedgerEntry.findFirst({
         where: { sellerId },
         orderBy: createdAtCursorOrderBy(),
         select: { balanceAfterPaise: true }
-      });
-      return [items, total, latest] as const;
-    });
+      }),
+    ]);
 
     return { items, total, page, limit: take, balancePaise: latest?.balanceAfterPaise ?? 0 };
   }

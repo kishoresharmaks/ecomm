@@ -54,6 +54,7 @@ export function AdminB2BAnalyticsPageClient() {
   const query = useQuery({
     queryKey: ["admin-b2b-analytics", auth.authHeaders, appliedRange.from, appliedRange.to],
     enabled: Boolean(auth.authHeaders.bearerToken),
+    staleTime: 30_000,
     queryFn: () => getAdminB2BAnalytics(auth.authHeaders, appliedRange),
   });
 

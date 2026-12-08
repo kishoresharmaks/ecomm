@@ -40,8 +40,8 @@ export class AdminCustomersService {
         : {})
     };
 
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.customer.findMany({
+    const [items, total] = await Promise.all([
+      this.prisma.client.customer.findMany({
         where,
         include: {
           user: true,
@@ -55,11 +55,9 @@ export class AdminCustomersService {
         orderBy: { createdAt: "desc" },
         skip,
         take
-      });
-      const total = await tx.customer.count({ where });
-
-      return [items, total] as const;
-    });
+      }),
+      this.prisma.client.customer.count({ where }),
+    ]);
 
     return { items, total, page, limit: take };
   }

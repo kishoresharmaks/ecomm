@@ -166,17 +166,16 @@ export class SellerPayoutsService {
     }
 
     const { page, skip, take } = paginationFromQuery(query, { defaultLimit: 20, maxLimit: 100 });
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.sellerPayout.findMany({
+    const [items, total] = await Promise.all([
+      this.prisma.client.sellerPayout.findMany({
         where,
         include: this.payoutListInclude(),
         orderBy: createdAtCursorOrderBy(),
         skip,
         take
-      });
-      const total = await tx.sellerPayout.count({ where });
-      return [items, total] as const;
-    });
+      }),
+      this.prisma.client.sellerPayout.count({ where }),
+    ]);
 
     const readableItems = items.map((item) => this.payoutListReadback(item));
     if (sellerIdFromAuth) {

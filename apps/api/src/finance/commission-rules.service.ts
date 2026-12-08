@@ -25,8 +25,8 @@ export class CommissionRulesService {
         : {})
     };
 
-    const [items, total] = await this.prisma.client.$transaction(async (tx) => {
-      const items = await tx.commissionRule.findMany({
+    const [items, total] = await Promise.all([
+      this.prisma.client.commissionRule.findMany({
         where,
         include: {
           seller: { select: { id: true, storeName: true, slug: true } },
@@ -35,10 +35,9 @@ export class CommissionRulesService {
         orderBy: [{ active: "desc" }, { priority: "asc" }, { createdAt: "desc" }],
         skip,
         take
-      });
-      const total = await tx.commissionRule.count({ where });
-      return [items, total] as const;
-    });
+      }),
+      this.prisma.client.commissionRule.count({ where }),
+    ]);
 
     return { items, total, page, limit: take };
   }
