@@ -1,0 +1,87 @@
+name: Docker Build Check
+
+on:
+  push:
+    branches: ["docker-blue-green"]
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "Dockerfile.*"
+      - "docker-compose*.yml"
+      - ".dockerignore"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "prisma/**"
+      - "packages/**"
+      - "apps/api/**"
+      - "apps/web/**"
+      - "apps/worker/**"
+      - ".github/workflows/docker-build-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-build:
+    name: Build Docker images (API, Web, Worker)
+    runs-on: ubuntu-latest
+    env:
+      DOCKER_BUILDKIT: "1"
+      COMPOSE_DOCKER_CLI_BUILD: "1"
+      # Public NEXT_PUBLIC_* build configuration only (never production secrets).
+      NEXT_DEPLOYMENT_ID: ${{ github.sha }}-blue
+      NEXT_PUBLIC_APP_NAME: "1HandIndia"
+      NEXT_PUBLIC_APP_ENV: "production"
+      NEXT_PUBLIC_WEB_URL: "https://1handindia.com"
+      NEXT_PUBLIC_API_URL: "https://api.1handindia.com"
+      NEXT_PUBLIC_API_TIMEOUT_MS: "30000"
+      NEXT_PUBLIC_B2B_ORDER_TO_CASH_V2_ENABLED: "false"
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ""
+      NEXT_PUBLIC_INDIHUB_ENABLE_LOCAL_AUTH: "false"
+      NEXT_PUBLIC_MAP_PROVIDER: "OSM_LEAFLET"
+      NEXT_PUBLIC_ENABLE_SENTRY: "false"
+      NEXT_PUBLIC_ENABLE_SENTRY_EXAMPLE: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate ephemeral CI-only action encryption key for BuildKit secret test
+        run: |
+          CI_ACTIONS_KEY="$(openssl rand -base64 32)"
+          echo "::add-mask::${CI_ACTIONS_KEY}"
+          echo "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=${CI_ACTIONS_KEY}" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Validate docker-compose.prod.yml
+        run: |
+          docker compose -f docker-compose.prod.yml --profile blue --profile worker config -q
+
+      - name: Build api, worker, and web images (no registry push)
+        run: |
+          docker compose -f docker-compose.prod.yml --profile blue build api-blue
+          docker compose -f docker-compose.prod.yml --profile worker build worker
+          docker compose -f docker-compose.prod.yml --profile blue build web-blue
+
+      - name: Verify non-root user, healthcheck, and zero env leaks in built images
+        run: |
+          for img in indihub-api:blue indihub-web:blue indihub-worker:latest; do
+            echo "=== Inspecting $img ==="
+            user="$(docker inspect --format='{{.Config.User}}' "$img")"
+            echo "User=$user"
+            test "$user" = "1001:1001"
+            hc="$(docker inspect --format='{{json .Config.Healthcheck.Test}}' "$img")"
+            echo "Healthcheck=$hc"
+            test "$hc" != "null"
+          done
+          docker run --rm --entrypoint sh indihub-web:blue -c 'test ! -f /app/.env && test ! -f /app/.env.production'
+          if docker history --no-trunc indihub-web:blue | grep -Fq "$NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"; then
+            echo "ERROR: BuildKit secret leaked into image history!" >&2
+            exit 1
+          fi

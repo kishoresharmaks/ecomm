@@ -1,16 +1,54 @@
-FROM node:22-alpine AS base
+# syntax=docker/dockerfile:1.7
+
+FROM node:22-alpine AS builder
 RUN apk add --no-cache libc6-compat python3 make g++
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@10.20.0 --activate
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json .npmrc ./
+COPY prisma/ ./prisma/
+COPY prisma.config.ts ./
 COPY packages/ ./packages/
-COPY apps/worker/package.json ./apps/worker/
 COPY scripts/ ./scripts/
-RUN pnpm install --frozen-lockfile
+COPY apps/api/package.json ./apps/api/
+COPY apps/web/package.json ./apps/web/
+COPY apps/worker/package.json ./apps/worker/
+COPY apps/mobile-customer/package.json ./apps/mobile-customer/
+COPY apps/mobile-delivery/package.json ./apps/mobile-delivery/
+COPY apps/mobile-seller/package.json ./apps/mobile-seller/
 
-COPY . .
+RUN pnpm install --frozen-lockfile --filter "@indihub/worker..." --filter .
+
+COPY tsconfig.base.json ./
+COPY apps/worker/ ./apps/worker/
+
 ENV NODE_ENV=production
-RUN pnpm turbo run build --filter=@indihub/worker
+RUN pnpm db:generate && pnpm turbo run build --filter=@indihub/worker
+
+FROM node:22-alpine AS runner
+RUN apk add --no-cache libc6-compat \
+  && addgroup -g 1001 -S indihub \
+  && adduser -S -D -H -u 1001 -G indihub -h /app indihub
+
+WORKDIR /app
+ENV NODE_ENV=production
+ENV WORKER_KEEP_ALIVE=true
+
+COPY --from=builder --chown=1001:1001 /app/package.json /app/pnpm-workspace.yaml ./
+COPY --from=builder --chown=1001:1001 /app/node_modules ./node_modules
+COPY --from=builder --chown=1001:1001 /app/packages ./packages
+COPY --from=builder --chown=1001:1001 /app/prisma ./prisma
+COPY --from=builder --chown=1001:1001 /app/prisma.config.ts ./
+COPY --from=builder --chown=1001:1001 /app/apps/worker/package.json ./apps/worker/package.json
+COPY --from=builder --chown=1001:1001 /app/apps/worker/node_modules ./apps/worker/node_modules
+COPY --from=builder --chown=1001:1001 /app/apps/worker/dist ./apps/worker/dist
+
+RUN mkdir -p /app/storage/private /app/apps/api/storage/private \
+  && chown -R 1001:1001 /app/storage /app/apps/api/storage
+
+USER 1001:1001
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "const fs=require('node:fs'); const cmd=fs.readFileSync('/proc/1/cmdline','utf8'); process.exit(cmd.includes('dist/index.js') ? 0 : 1);"
 
 CMD ["node", "apps/worker/dist/index.js"]
