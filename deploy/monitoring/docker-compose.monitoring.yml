@@ -29,7 +29,7 @@ services:
   cadvisor:
     <<: *monitoring-common
     container_name: indihub-cadvisor
-    image: gcr.io/cadvisor/cadvisor:v0.51.0
+    image: gcr.io/cadvisor/cadvisor:v0.55.1
     mem_limit: 256m
     command:
       - "--listen_ip=127.0.0.1"
