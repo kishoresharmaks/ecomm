@@ -1,0 +1,12 @@
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: 1HandIndia Ops Email
+    receivers:
+      - uid: indihub-ops-email
+        type: email
+        settings:
+          addresses: vsgroupstn@gmail.com
+          singleEmail: true
+        disableResolveMessage: false
