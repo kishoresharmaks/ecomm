@@ -4,7 +4,7 @@
   "tags": ["1handindia", "redis", "bullmq"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "15s",
   "time": { "from": "now-3h", "to": "now" },
   "panels": [
@@ -15,7 +15,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "mappings": [{ "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } }, "type": "value" }] } },
-      "targets": [{ "expr": "redis_up", "refId": "A" }]
+      "targets": [{ "expr": "redis_up", "instant": true, "refId": "A" }]
     },
     {
       "id": 2,
@@ -24,7 +24,7 @@
       "gridPos": { "h": 4, "w": 5, "x": 4, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "bytes" } },
-      "targets": [{ "expr": "redis_memory_used_bytes", "refId": "A" }]
+      "targets": [{ "expr": "redis_memory_used_bytes", "instant": true, "refId": "A" }]
     },
     {
       "id": 3,
@@ -33,7 +33,7 @@
       "gridPos": { "h": 4, "w": 5, "x": 9, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "percent", "thresholds": { "mode": "absolute", "steps": [{ "color": "orange", "value": null }, { "color": "green", "value": 80 }] } } },
-      "targets": [{ "expr": "(redis_keyspace_hits_total / clamp_min(redis_keyspace_hits_total + redis_keyspace_misses_total, 1)) * 100", "refId": "A" }]
+      "targets": [{ "expr": "(redis_keyspace_hits_total / clamp_min(redis_keyspace_hits_total + redis_keyspace_misses_total, 1)) * 100", "instant": true, "refId": "A" }]
     },
     {
       "id": 4,
@@ -41,7 +41,8 @@
       "title": "Keys Stored (DB0)",
       "gridPos": { "h": 4, "w": 5, "x": 14, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "expr": "redis_db_keys{db=\"db0\"}", "refId": "A" }]
+      "fieldConfig": { "defaults": { "noValue": "0" } },
+      "targets": [{ "expr": "redis_db_keys{db=\"db0\"}", "instant": true, "refId": "A" }]
     },
     {
       "id": 5,
@@ -50,7 +51,7 @@
       "gridPos": { "h": 4, "w": 5, "x": 19, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } } },
-      "targets": [{ "expr": "redis_evicted_keys_total", "refId": "A" }]
+      "targets": [{ "expr": "redis_evicted_keys_total", "instant": true, "refId": "A" }]
     },
     {
       "id": 6,

@@ -107,6 +107,12 @@ services:
       - "--storage.tsdb.retention.size=2GB"
       - "--web.listen-address=127.0.0.1:9091"
       - "--web.enable-lifecycle"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://127.0.0.1:9091/-/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -127,11 +133,19 @@ services:
       GF_SERVER_HTTP_PORT: "3040"
       GF_SERVER_DOMAIN: "grafana.1handindia.com"
       GF_SERVER_ROOT_URL: "https://grafana.1handindia.com"
+      GF_LIVE_ALLOWED_ORIGINS: "https://grafana.1handindia.com"
+      GF_ALERTING_ENABLED: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: "/var/lib/grafana/dashboards/infra-docker.json"
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3040/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro

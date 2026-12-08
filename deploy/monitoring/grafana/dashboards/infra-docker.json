@@ -4,7 +4,7 @@
   "tags": ["1handindia", "docker", "host"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "15s",
   "time": { "from": "now-3h", "to": "now" },
   "panels": [
@@ -38,10 +38,10 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Running 1HandIndia Containers",
+      "title": "Running Docker Containers",
       "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "expr": "count(container_memory_working_set_bytes{name=~\"indihub-.*\"})", "instant": true, "refId": "A" }]
+      "targets": [{ "expr": "count(container_memory_working_set_bytes{name!=\"\"})", "instant": true, "refId": "A" }]
     },
     {
       "id": 5,
@@ -50,7 +50,7 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "short" } },
-      "targets": [{ "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{name=~\"indihub-.*\"}[2m]))", "legendFormat": "{{name}}", "refId": "A" }]
+      "targets": [{ "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{name!=\"\"}[2m]))", "legendFormat": "{{name}}", "refId": "A" }]
     },
     {
       "id": 6,
@@ -59,7 +59,7 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "bytes" } },
-      "targets": [{ "expr": "container_memory_working_set_bytes{name=~\"indihub-.*\"}", "legendFormat": "{{name}}", "refId": "A" }]
+      "targets": [{ "expr": "container_memory_working_set_bytes{name!=\"\"}", "legendFormat": "{{name}}", "refId": "A" }]
     },
     {
       "id": 7,

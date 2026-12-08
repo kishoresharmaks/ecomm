@@ -81,3 +81,30 @@ groups:
         annotations:
           summary: "TLS certificate expires within 14 days"
           description: "Certificate for {{ $labels.instance }} expires in fewer than 14 days."
+
+      - alert: WorkerContainerDown
+        expr: (count((time() - container_last_seen{name="indihub-worker"}) < 120) or vector(0)) < 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "1HandIndia BullMQ worker container is down"
+          description: "indihub-worker has not been seen by cAdvisor in the past 2 minutes."
+
+      - alert: ScrapeTargetDown
+        expr: (min(up) or vector(0)) < 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "One or more Prometheus scrape targets are down"
+          description: "At least one exporter or probe target in Prometheus has up == 0."
+
+      - alert: HostCPUHigh
+        expr: (100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)) > 90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host CPU usage above 90%"
+          description: "Average CPU utilization across indihub-vps exceeded 90% for 5 minutes."
