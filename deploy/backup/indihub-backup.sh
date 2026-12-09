@@ -126,7 +126,7 @@ for line in pathlib.Path("/var/www/indihub/.env.production").read_text().splitli
         break
 ' 2>/dev/null || true)"
   if [[ -n "$REDIS_PW" ]]; then
-    docker exec -e REDISCLI_AUTH="$REDIS_PW" indihub-redis redis-cli BGSAVE >/dev/null 2>&1 || true
+    printf 'AUTH %s\nBGSAVE\n' "$REDIS_PW" | docker exec -i indihub-redis redis-cli --no-auth-warning >/dev/null 2>&1 || true
     sleep 2
   fi
 fi
