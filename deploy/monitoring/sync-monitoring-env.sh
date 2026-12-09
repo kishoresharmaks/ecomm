@@ -6,8 +6,22 @@ ENV_FILE="${ENV_FILE:-$PROJECT_DIR/.env.production}"
 MON_DIR="${MON_DIR:-$PROJECT_DIR/shared/monitoring}"
 MON_ENV="$MON_DIR/.env.monitoring"
 
-mkdir -p "$MON_DIR" "$MON_DIR/prometheus-data" "$MON_DIR/grafana-data"
-chmod 700 "$MON_DIR" "$MON_DIR/prometheus-data" "$MON_DIR/grafana-data"
+mkdir -p \
+  "$MON_DIR" \
+  "$MON_DIR/prometheus-data" \
+  "$MON_DIR/grafana-data" \
+  "$MON_DIR/loki-data/chunks" \
+  "$MON_DIR/loki-data/rules" \
+  "$MON_DIR/loki-data/compactor" \
+  "$MON_DIR/loki-data/tsdb-index" \
+  "$MON_DIR/loki-data/tsdb-cache" \
+  "$MON_DIR/promtail-positions"
+chmod 700 \
+  "$MON_DIR" \
+  "$MON_DIR/prometheus-data" \
+  "$MON_DIR/grafana-data" \
+  "$MON_DIR/loki-data" \
+  "$MON_DIR/promtail-positions"
 
 python3 - "$ENV_FILE" "$MON_ENV" <<'PY'
 import pathlib, re, secrets, sys

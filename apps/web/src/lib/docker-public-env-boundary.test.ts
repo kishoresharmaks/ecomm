@@ -11,6 +11,14 @@ const composeMonitoring = readFileSync(
   new URL("../../../../deploy/monitoring/docker-compose.monitoring.yml", import.meta.url),
   "utf8",
 );
+const lokiConfig = readFileSync(
+  new URL("../../../../deploy/monitoring/loki/loki.yml", import.meta.url),
+  "utf8",
+);
+const promtailConfig = readFileSync(
+  new URL("../../../../deploy/monitoring/promtail/promtail.yml", import.meta.url),
+  "utf8",
+);
 const dockerignore = readFileSync(new URL("../../../../.dockerignore", import.meta.url), "utf8");
 
 describe("Docker public web environment boundary", () => {
@@ -93,6 +101,12 @@ describe("Docker public web environment boundary", () => {
     expect(composeMonitoring).toContain("--web.listen-address=127.0.0.1:9121");
     expect(composeMonitoring).toContain("--web.listen-address=127.0.0.1:9187");
     expect(composeMonitoring).toContain("--web.listen-address=127.0.0.1:9115");
+    expect(composeMonitoring).toContain("loki:");
+    expect(composeMonitoring).toContain("promtail:");
+    expect(lokiConfig).toContain("http_listen_address: 127.0.0.1");
+    expect(lokiConfig).toContain("grpc_listen_address: 127.0.0.1");
+    expect(promtailConfig).toContain("http_listen_address: 127.0.0.1");
+    expect(promtailConfig).toContain("http://127.0.0.1:3100/loki/api/v1/push");
     expect(composeMonitoring).toContain('GF_SERVER_HTTP_ADDR: "127.0.0.1"');
     expect(composeMonitoring).toContain('GF_SERVER_HTTP_PORT: "3040"');
     expect(composeMonitoring).toContain('GF_SERVER_DOMAIN: "grafana.1handindia.com"');

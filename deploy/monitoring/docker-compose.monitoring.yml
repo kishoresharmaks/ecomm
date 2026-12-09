@@ -118,6 +118,34 @@ services:
       - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - ../../shared/monitoring/prometheus-data:/prometheus
 
+  loki:
+    <<: *monitoring-common
+    container_name: indihub-loki
+    image: grafana/loki:3.6.23
+    user: "1001:1001"
+    mem_limit: 384m
+    command:
+      - "-config.file=/etc/loki/loki.yml"
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - ../../shared/monitoring/loki-data:/loki-data
+
+  promtail:
+    <<: *monitoring-common
+    container_name: indihub-promtail
+    image: grafana/promtail:3.6.11
+    mem_limit: 128m
+    depends_on:
+      - loki
+    command:
+      - "-config.file=/etc/promtail/promtail.yml"
+    volumes:
+      - ./promtail/promtail.yml:/etc/promtail/promtail.yml:ro
+      - ../../shared/monitoring/promtail-positions:/positions
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/log/nginx:/var/log/nginx:ro
+
   grafana:
     <<: *monitoring-common
     container_name: indihub-grafana
@@ -126,6 +154,7 @@ services:
     mem_limit: 384m
     depends_on:
       - prometheus
+      - loki
     env_file:
       - ../../shared/monitoring/.env.monitoring
     environment:

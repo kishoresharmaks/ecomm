@@ -1,0 +1,60 @@
+server:
+  http_listen_address: 127.0.0.1
+  http_listen_port: 9080
+  grpc_listen_port: 0
+  log_level: warn
+
+positions:
+  filename: /positions/positions.yaml
+
+clients:
+  - url: http://127.0.0.1:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 15s
+    relabel_configs:
+      - source_labels: ["__meta_docker_container_name"]
+        regex: "/(.*)"
+        target_label: container
+      - source_labels: ["__meta_docker_container_label_com_docker_compose_project"]
+        target_label: compose_project
+      - source_labels: ["__meta_docker_container_label_com_docker_compose_service"]
+        target_label: compose_service
+      - source_labels: ["__meta_docker_container_log_stream"]
+        target_label: stream
+    pipeline_stages:
+      - docker: {}
+
+  - job_name: nginx
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: nginx
+          vhost: indihub-web
+          log_type: access
+          host: vmi3490799
+          __path__: /var/log/nginx/indihub-web-access.log
+      - targets: [localhost]
+        labels:
+          job: nginx
+          vhost: indihub-web
+          log_type: error
+          host: vmi3490799
+          __path__: /var/log/nginx/indihub-web-error.log
+      - targets: [localhost]
+        labels:
+          job: nginx
+          vhost: indihub-api
+          log_type: access
+          host: vmi3490799
+          __path__: /var/log/nginx/indihub-api-access.log
+      - targets: [localhost]
+        labels:
+          job: nginx
+          vhost: indihub-api
+          log_type: error
+          host: vmi3490799
+          __path__: /var/log/nginx/indihub-api-error.log
