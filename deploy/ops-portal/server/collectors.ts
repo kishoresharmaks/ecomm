@@ -582,7 +582,7 @@ export async function queryLokiLogs(params: {
     if (!valid) {
       throw new Error("Invalid container filter");
     }
-    selector = `{container_name="${valid}"}`;
+    selector = `{container="${valid}"}`;
   }
 
   let query = selector;
@@ -621,7 +621,7 @@ export async function queryLokiLogs(params: {
   const rows: Array<{ tsNum: number; ts: string; stream: string; line: string }> = [];
   for (const s of payload.data?.result ?? []) {
     const streamLabel =
-      s.stream?.container_name || s.stream?.job || s.stream?.filename || "loki";
+      s.stream?.container || s.stream?.container_name || s.stream?.job || s.stream?.filename || "loki";
     for (const [tsStr, line] of s.values ?? []) {
       const ms = Math.floor(Number(tsStr) / 1_000_000);
       rows.push({

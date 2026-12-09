@@ -1,6 +1,7 @@
 import {
   CallHandler,
   ExecutionContext,
+  HttpException,
   Injectable,
   NestInterceptor,
 } from "@nestjs/common";
@@ -17,18 +18,32 @@ export class HttpLoggingInterceptor implements NestInterceptor {
     const req = http.getRequest<Request>();
     const res = http.getResponse<Response>();
     const startedAt = Date.now();
-    const base = () => ({
+    const base = (statusCode = res.statusCode) => ({
       ...currentRequestContext(),
       method: req.method,
       route: req.route?.path ?? req.path,
-      statusCode: res.statusCode,
+      statusCode,
       durationMs: Date.now() - startedAt,
     });
 
     return next.handle().pipe(
       tap(() => apiLogger.info(base(), "http.request.completed")),
       catchError((error: unknown) => {
-        apiLogger.error({ ...base(), error: redactSensitive(error) }, "http.request.failed");
+        const resolvedStatus =
+          error instanceof HttpException
+            ? error.getStatus()
+            : res.statusCode >= 400
+              ? res.statusCode
+              : 500;
+        const payload = {
+          ...base(resolvedStatus),
+          error: redactSensitive(error),
+        };
+        if (resolvedStatus >= 500) {
+          apiLogger.error(payload, "http.request.failed");
+        } else {
+          apiLogger.warn(payload, "http.request.rejected");
+        }
         return throwError(() => error);
       }),
     );

@@ -4,21 +4,15 @@ import { forwardRef, useCallback, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Globe } from "lucide-react";
 import { cn } from "@indihub/ui";
+import { useLocationCatalog } from "@/components/locations/location-store";
 import { useMarket } from "@/components/market/market-context";
 import { useFloatingHeaderDropdown } from "@/components/storefront/use-floating-header-dropdown";
+import { fallbackMarketOptions, resolveEnabledMarketOptions } from "@/lib/market-api";
 
 const LANGUAGES = [
   { code: "en", label: "English" },
   { code: "hi", label: "Hindi (हिन्दी)" },
   { code: "ar", label: "Arabic (العربية)" },
-];
-
-const MARKETS = [
-  { code: "IN", currency: "INR", name: "India" },
-  { code: "US", currency: "USD", name: "United States" },
-  { code: "GB", currency: "GBP", name: "United Kingdom" },
-  { code: "AE", currency: "AED", name: "United Arab Emirates" },
-  { code: "SG", currency: "SGD", name: "Singapore" },
 ];
 
 type StorefrontLocalePickerProps = {
@@ -118,6 +112,10 @@ const LocaleDropdownPanel = forwardRef<
   }
 >(function LocaleDropdownPanel({ id, mobile, closePanel, floating = false, style }, ref) {
   const market = useMarket();
+  const { countriesQuery } = useLocationCatalog({ countryCode: "", stateCode: "", enabled: true });
+  const enabledMarkets = countriesQuery.data
+    ? resolveEnabledMarketOptions(countriesQuery.data)
+    : fallbackMarketOptions;
 
   return (
     <div
@@ -164,7 +162,7 @@ const LocaleDropdownPanel = forwardRef<
           Currency
         </h3>
         <div className="mt-2 grid gap-1">
-          {MARKETS.map((m) => {
+          {enabledMarkets.map((m) => {
             const isActive = market.countryCode === m.code;
             return (
               <button

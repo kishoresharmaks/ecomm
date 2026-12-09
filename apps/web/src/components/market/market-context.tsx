@@ -78,10 +78,39 @@ export function MarketProvider({ children }: { children: ReactNode }) {
         ...current,
         [nextMarket.countryCode]: nextMarket,
       };
-      window.localStorage.setItem(marketCacheStorageKey, JSON.stringify(next));
+      try {
+        window.localStorage.setItem(marketCacheStorageKey, JSON.stringify(next));
+      } catch {
+        // Ignored
+      }
       return next;
     });
   }, [marketQuery.data]);
+
+  // Self-heal stale or disabled non-default market countries stored in localStorage
+  useEffect(() => {
+    if (!marketQuery.isError || countryCode === "IN") {
+      return;
+    }
+
+    try {
+      window.localStorage.setItem(storageKey, "IN");
+    } catch {
+      // Ignored
+    }
+    setCountryCodeState("IN");
+    setMarketsByCountry((current) => {
+      if (!(countryCode in current)) return current;
+      const next = { ...current };
+      delete next[countryCode];
+      try {
+        window.localStorage.setItem(marketCacheStorageKey, JSON.stringify(next));
+      } catch {
+        // Ignored
+      }
+      return next;
+    });
+  }, [marketQuery.isError, countryCode]);
 
   const market = marketQuery.data ?? cachedMarket ?? defaultMarketCurrency;
   const setCountryCode = useCallback(

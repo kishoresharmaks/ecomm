@@ -49,3 +49,28 @@ export function marketNeedsRefresh(market?: Pick<MarketCurrency, "expiresAt"> | 
   const timestamp = new Date(expiresAt).getTime();
   return !Number.isFinite(timestamp) || now >= timestamp;
 }
+
+export type MarketOption = {
+  code: string;
+  currency: string;
+  name: string;
+};
+
+export const fallbackMarketOptions: MarketOption[] = [
+  { code: "IN", currency: "INR", name: "India" },
+];
+
+export function resolveEnabledMarketOptions(
+  countries?: Array<{ code: string; currency: string; name: string; enabled?: boolean }> | null,
+): MarketOption[] {
+  const seen = new Set<string>();
+  const out: MarketOption[] = [];
+  for (const country of countries ?? []) {
+    if (country.enabled === false) continue;
+    const code = country.code.trim().toUpperCase();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    out.push({ code, currency: country.currency, name: country.name });
+  }
+  return out.length > 0 ? out : fallbackMarketOptions;
+}
