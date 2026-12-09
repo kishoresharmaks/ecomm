@@ -185,6 +185,11 @@ Dated passes (2026-05-26 unless noted): modal/docs refresh; payment admin/COD/co
 - 2026-12-09 (Grafana PostgreSQL Datasource Provisioning):
   1. Provisioned `PostgreSQL` (`grafana-postgresql-datasource`, `uid: postgres`, `postgresVersion: 1600`, `maxOpenConns: 3`, `sslmode: disable`) in `deploy/monitoring/grafana/provisioning/datasources/postgres.yml` using `${GF_PG_HOST}`, `${GF_PG_USER}`, `${GF_PG_PASSWORD}`, and `${GF_PG_DATABASE}` parsed from `DATABASE_URL` by `deploy/monitoring/sync-monitoring-env.sh` into `.env.monitoring` (`chmod 600`), and extended `apps/web/src/lib/docker-public-env-boundary.test.ts`.
   2. Verified live on `indihub-vps` (`c9a1fee`): removed empty UI stub `cg6ppodh8chkwb`, confirmed all 3 Grafana datasources (`Prometheus`, `Loki`, `PostgreSQL`) return `OK` health checks, and verified live read-only SQL execution (`SELECT current_database(), COUNT(*) ...`) against `indihub_staging` (`214` public tables).
+- 2026-12-09 (Encrypted Cloudflare R2 Backups, Restore Drill & Backup Alerting):
+  1. Created private Cloudflare R2 bucket `indihub-vps-backups` (`APAC`, `Standard`, `r2.dev` public domain disabled).
+  2. Added automated backup & verification suite under `deploy/backup/` (`indihub-backup.sh`, `indihub-restore-test.sh`, `indihub-backup-set-r2.sh`, `install-backup.sh`, and `systemd/` units scheduling daily `02:15 AM IST` backups via `restic` + `7d/4w/6m` R2 prune + 2-day local cap, and monthly `1st 03:15 AM IST` `pg_restore` scratch DB verification).
+  3. Enabled `node-exporter` `--collector.textfile.directory=/textfile` in `deploy/monitoring/docker-compose.monitoring.yml` + `sync-monitoring-env.sh`, added 3 backup/restore alert rules to `alerts.yml` and `rules.yml` (`Daily Backup Failed`, `Backup Overdue (> 26 Hours)`, `Monthly pg_restore Verification Failed`), and extended `apps/web/src/lib/docker-public-env-boundary.test.ts`.
+  4. Verified live on `indihub-vps` (`0df8d32`): all 4 backup scripts pass `bash -n`, `node_textfile_scrape_error == 0`, `promtool` checks pass (`15` rules), Prometheus reports `10/10` targets `up` and `15/15` rules `inactive`/`ok`, and Grafana Unified Alerting reports `15/15` rules `inactive`/`ok`. Host-level `sudo` installation (`install-backup.sh` + scoped R2 S3 API token entry) remains to activate `restic` + systemd timers on the VPS.
 
 ## Known Gaps / Caveats
 
