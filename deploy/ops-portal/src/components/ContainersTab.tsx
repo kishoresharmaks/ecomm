@@ -6,6 +6,7 @@ import {
   ScrollText,
   ServerCog,
 } from "lucide-react";
+import { useState } from "react";
 import type { ContainerItem, ProbeItem } from "../../shared/types.js";
 import { restartContainer } from "../api.js";
 import type { ConfirmState } from "./ConfirmModal.js";
@@ -58,16 +59,25 @@ export function ContainersTab({
   onRefreshState: () => void;
   onInspectLogs: (containerName: string) => void;
 }) {
+  const [restartingName, setRestartingName] = useState<string | null>(null);
+
   function promptRestart(c: ContainerItem) {
     onConfirm({
       title: `Restart Container ${c.name}?`,
+      actionLabel: "Docker Graceful Restart (10s stop timeout)",
+      target: `${c.name} (${c.image})`,
       description: `Sends a graceful 10s SIGTERM/SIGKILL restart to "${c.name}" via the local Docker socket. Only allowlisted 1HandIndia app/monitoring containers and Portainer can be restarted.`,
       confirmLabel: `Restart ${c.name}`,
       tone: "warning",
       onConfirm: async () => {
-        await restartContainer(c.name);
-        onRefreshState();
-        onToast(`Restarted container ${c.name}.`);
+        setRestartingName(c.name);
+        try {
+          await restartContainer(c.name);
+          onRefreshState();
+          onToast(`Restarted container ${c.name}.`);
+        } finally {
+          setRestartingName(null);
+        }
       },
     });
   }
@@ -76,11 +86,11 @@ export function ContainersTab({
     <div className="space-y-6">
       {/* Quick Zero-Trust Tool Launchers */}
       <section className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ServerCog className="h-4 w-4 text-sky-500" />
             <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Private DevOps Tools & Zero-Trust Entrypoints
+              Private DevOps Tools &amp; Zero-Trust Entrypoints
             </h2>
           </div>
           <span className="font-mono text-[11px] text-zinc-500">
@@ -163,13 +173,14 @@ export function ContainersTab({
               {containers.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-zinc-500">
-                    No containers reported from Docker socket.
+                    No containers reported from Docker socket (or Docker daemon is currently unreachable).
                   </td>
                 </tr>
               ) : (
                 containers.map((c) => {
                   const isRunning = c.state === "running";
                   const isUnhealthy = c.health === "unhealthy";
+                  const busy = restartingName === c.name;
                   return (
                     <tr key={c.id} className="hover:bg-zinc-50/70 dark:hover:bg-zinc-900/40">
                       <td className="px-4 py-2.5 font-mono font-medium text-zinc-900 dark:text-zinc-100">
@@ -220,12 +231,12 @@ export function ContainersTab({
                           </button>
                           <button
                             type="button"
-                            disabled={!c.restartAllowed}
+                            disabled={!c.restartAllowed || busy}
                             onClick={() => promptRestart(c)}
                             className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-700 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-300"
                           >
-                            <RotateCw className="h-3 w-3" />
-                            Restart
+                            <RotateCw className={`h-3 w-3 ${busy ? "animate-spin" : ""}`} />
+                            {busy ? "Restarting..." : "Restart"}
                           </button>
                         </div>
                       </td>

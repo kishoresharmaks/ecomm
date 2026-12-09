@@ -73,6 +73,7 @@ export interface LocalBackupItem {
   stamp: string;
   sizeBytes: number;
   files: string[];
+  checksumValid?: boolean | null;
 }
 
 export interface BackupMetricsState {
@@ -97,6 +98,8 @@ export interface BackupState {
   r2Snapshots: R2SnapshotItem[];
   r2LastSyncedAt: string | null;
   r2SyncError: string | null;
+  r2RestoreSizeBytes?: number | null;
+  r2FileCount?: number | null;
   localBackups: LocalBackupItem[];
   backupLogTail: string[];
   restoreLogTail: string[];
@@ -139,12 +142,24 @@ export interface SecurityState {
 }
 
 export interface AuditEntry {
+  seq?: number;
   timestamp: string;
   actor: string;
   action: string;
   target: string;
   ok: boolean;
   detail: string;
+  prevHash?: string;
+  hash?: string;
+}
+
+export interface AuditIntegrityState {
+  status: "ok" | "degraded" | "tampered";
+  totalRecords: number;
+  verifiedChainRecords: number;
+  corruptedLines: number;
+  chainValid: boolean;
+  lastHash: string | null;
 }
 
 export interface OpenApiEndpointItem {
@@ -157,6 +172,7 @@ export interface OpenApiEndpointItem {
 }
 
 export interface PortalSnapshot {
+  eventId: number;
   generatedAt: string;
   userEmail: string;
   activeSlot: "blue" | "green" | "unknown";
@@ -173,6 +189,7 @@ export interface PortalSnapshot {
   backups: BackupState;
   security: SecurityState;
   auditLog: AuditEntry[];
+  auditIntegrity: AuditIntegrityState;
   syncStatus: {
     probesLastAt: string | null;
     securityLastAt: string | null;

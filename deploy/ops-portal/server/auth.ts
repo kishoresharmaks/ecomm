@@ -28,21 +28,28 @@ const jwksCache: JwksCache = {
   keys: new Map(),
 };
 
+const MAX_CLOCK_SKEW_SEC = 30;
+const MAX_TOKEN_LIFETIME_SEC = 86_400 * 30;
+
 function decodeBase64Url(str: string): Buffer {
   const norm = str.replace(/-/g, "+").replace(/_/g, "/");
   const pad = norm.length % 4 === 0 ? "" : "=".repeat(4 - (norm.length % 4));
   return Buffer.from(norm + pad, "base64");
 }
 
-function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   if (!cookieHeader) return out;
   for (const part of cookieHeader.split(";")) {
     const idx = part.indexOf("=");
     if (idx <= 0) continue;
     const k = part.slice(0, idx).trim();
-    const v = part.slice(idx + 1).trim();
-    out[k] = decodeURIComponent(v);
+    const rawV = part.slice(idx + 1).trim();
+    try {
+      out[k] = decodeURIComponent(rawV);
+    } catch {
+      out[k] = rawV;
+    }
   }
   return out;
 }
@@ -77,18 +84,31 @@ export function verifySignedJwtWithKey(
   publicKey: crypto.KeyObject,
   config: AccessAuthConfig,
   nowSec = Math.floor(Date.now() / 1000),
-): { email: string; aud: string[] } {
+): { email: string; aud: string[]; iat: number; exp: number } {
   const parts = token.split(".");
-  if (parts.length !== 3) {
+  if (parts.length !== 3 || parts.some((p) => !p)) {
     throw new Error("Malformed JWT");
   }
   const [headerB64, payloadB64, sigB64] = parts;
-  const header = JSON.parse(decodeBase64Url(headerB64).toString("utf8")) as {
-    alg?: string;
-    kid?: string;
-  };
+  let header: { alg?: unknown; typ?: unknown; kid?: unknown };
+  try {
+    header = JSON.parse(decodeBase64Url(headerB64).toString("utf8")) as {
+      alg?: unknown;
+      typ?: unknown;
+      kid?: unknown;
+    };
+  } catch {
+    throw new Error("Malformed JWT header");
+  }
+
   if (header.alg !== "RS256") {
-    throw new Error(`Unsupported JWT alg: ${header.alg ?? "none"}`);
+    throw new Error(`Unsupported JWT alg: ${String(header.alg ?? "none")}`);
+  }
+  if (header.typ !== undefined && String(header.typ).toUpperCase() !== "JWT") {
+    throw new Error(`Unsupported JWT typ: ${String(header.typ)}`);
+  }
+  if (typeof header.kid !== "string" || !header.kid.trim()) {
+    throw new Error("JWT missing key id (kid)");
   }
 
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "utf8");
@@ -98,37 +118,65 @@ export function verifySignedJwtWithKey(
     throw new Error("Invalid JWT signature");
   }
 
-  const payload = JSON.parse(decodeBase64Url(payloadB64).toString("utf8")) as {
-    iss?: string;
-    aud?: string | string[];
-    exp?: number;
-    nbf?: number;
-    email?: string;
+  let payload: {
+    iss?: unknown;
+    aud?: unknown;
+    exp?: unknown;
+    iat?: unknown;
+    nbf?: unknown;
+    email?: unknown;
   };
+  try {
+    payload = JSON.parse(decodeBase64Url(payloadB64).toString("utf8")) as typeof payload;
+  } catch {
+    throw new Error("Malformed JWT payload");
+  }
 
-  if (!payload.exp || payload.exp <= nowSec) {
+  if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) {
+    throw new Error("JWT missing valid expiration (exp)");
+  }
+  if (payload.exp <= nowSec) {
     throw new Error("JWT expired");
   }
-  if (payload.nbf && payload.nbf > nowSec + 30) {
-    throw new Error("JWT not yet valid");
+
+  if (typeof payload.iat !== "number" || !Number.isFinite(payload.iat)) {
+    throw new Error("JWT missing valid issued-at (iat)");
   }
+  if (payload.iat > nowSec + MAX_CLOCK_SKEW_SEC) {
+    throw new Error("JWT issued in the future (iat)");
+  }
+  if (payload.iat > payload.exp || payload.exp - payload.iat > MAX_TOKEN_LIFETIME_SEC) {
+    throw new Error("JWT validity window rejected");
+  }
+
+  if (payload.nbf !== undefined) {
+    if (typeof payload.nbf !== "number" || !Number.isFinite(payload.nbf)) {
+      throw new Error("JWT invalid not-before (nbf)");
+    }
+    if (payload.nbf > nowSec + MAX_CLOCK_SKEW_SEC) {
+      throw new Error("JWT not yet valid");
+    }
+  }
+
   const normalizedTeam = config.teamDomain.replace(/\/$/, "");
-  if (payload.iss?.replace(/\/$/, "") !== normalizedTeam) {
+  if (typeof payload.iss !== "string" || payload.iss.replace(/\/$/, "") !== normalizedTeam) {
     throw new Error("JWT issuer mismatch");
   }
+
   const audList = Array.isArray(payload.aud)
-    ? payload.aud
+    ? payload.aud.filter((a): a is string => typeof a === "string")
     : typeof payload.aud === "string"
       ? [payload.aud]
       : [];
-  if (!audList.includes(config.audTag)) {
+  if (!config.audTag || !audList.includes(config.audTag)) {
     throw new Error("JWT audience mismatch");
   }
-  const email = (payload.email ?? "").toLowerCase().trim();
+
+  const email = typeof payload.email === "string" ? payload.email.toLowerCase().trim() : "";
   if (!email || !config.allowedEmails.has(email)) {
     throw new Error("Email not authorized for Ops Portal");
   }
-  return { email, aud: audList };
+  return { email, aud: audList, iat: payload.iat, exp: payload.exp };
 }
 
 export async function verifyAccessRequest(
@@ -136,7 +184,14 @@ export async function verifyAccessRequest(
   config: AccessAuthConfig,
 ): Promise<{ ok: true; email: string } | { ok: false; status: number; error: string }> {
   if (config.bypassForDev) {
+    if (process.env.NODE_ENV === "production") {
+      return { ok: false, status: 500, error: "Auth bypass cannot be enabled in production" };
+    }
     return { ok: true, email: Array.from(config.allowedEmails)[0] ?? "dev@1handindia.com" };
+  }
+
+  if (!config.teamDomain || !config.audTag || config.allowedEmails.size === 0) {
+    return { ok: false, status: 500, error: "Access auth configuration incomplete" };
   }
 
   const headerJwt = req.headers["cf-access-jwt-assertion"];
@@ -153,8 +208,8 @@ export async function verifyAccessRequest(
   let kid = "";
   try {
     const headerPart = token.split(".")[0];
-    const parsedHeader = JSON.parse(decodeBase64Url(headerPart).toString("utf8")) as { kid?: string };
-    kid = parsedHeader.kid ?? "";
+    const parsedHeader = JSON.parse(decodeBase64Url(headerPart).toString("utf8")) as { kid?: unknown };
+    kid = typeof parsedHeader.kid === "string" ? parsedHeader.kid.trim() : "";
   } catch {
     return { ok: false, status: 401, error: "Invalid JWT header" };
   }
@@ -174,6 +229,14 @@ export async function verifyAccessRequest(
       return { ok: false, status: 401, error: "Unknown Cloudflare Access signing key" };
     }
     const verified = verifySignedJwtWithKey(token, key, config);
+
+    const headerIdentity = req.headers["cf-access-authenticated-user-email"];
+    if (typeof headerIdentity === "string" && headerIdentity.trim()) {
+      if (headerIdentity.trim().toLowerCase() !== verified.email) {
+        return { ok: false, status: 403, error: "Cloudflare Access identity header mismatch" };
+      }
+    }
+
     return { ok: true, email: verified.email };
   } catch (err) {
     return {
@@ -185,18 +248,42 @@ export async function verifyAccessRequest(
 }
 
 export function verifyMutationOrigin(req: http.IncomingMessage, config: AccessAuthConfig): boolean {
-  if (config.bypassForDev) return true;
+  if (config.bypassForDev) {
+    return process.env.NODE_ENV !== "production";
+  }
+
   const fetchSite = req.headers["sec-fetch-site"];
-  if (typeof fetchSite === "string" && fetchSite.toLowerCase() === "cross-site") {
+  if (typeof fetchSite === "string") {
+    const site = fetchSite.toLowerCase().trim();
+    if (site === "cross-site") {
+      return false;
+    }
+  }
+
+  let expectedOriginNormalized: string;
+  try {
+    expectedOriginNormalized = new URL(config.expectedOrigin).origin;
+  } catch {
     return false;
   }
+
   const origin = req.headers.origin;
+  if (typeof origin === "string") {
+    try {
+      return new URL(origin).origin === expectedOriginNormalized;
+    } catch {
+      return false;
+    }
+  }
+
   const referer = req.headers.referer;
-  if (typeof origin === "string" && origin === config.expectedOrigin) {
-    return true;
+  if (typeof referer === "string") {
+    try {
+      return new URL(referer).origin === expectedOriginNormalized;
+    } catch {
+      return false;
+    }
   }
-  if (!origin && typeof referer === "string" && referer.startsWith(`${config.expectedOrigin}/`)) {
-    return true;
-  }
+
   return false;
 }

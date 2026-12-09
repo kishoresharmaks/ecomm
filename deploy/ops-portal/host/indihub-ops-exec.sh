@@ -1,13 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL="C.UTF-8"
+IFS=$' \t\n'
+umask 077
+
+unset BASH_ENV ENV CDPATH GLOBIGNORE RESTIC_PASSWORD RESTIC_REPOSITORY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY || true
+
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "indihub-ops-exec must run as root" >&2
   exit 1
 fi
 
 CMD="${1:-}"
-shift || true
+if [[ -z "$CMD" ]]; then
+  echo "Missing subcommand" >&2
+  exit 2
+fi
+shift
 
 BACKUP_ENV_FILE="/etc/indihub/backup.env"
 DAILY_DIR="/var/backups/indihub/daily"
@@ -15,8 +26,18 @@ export XDG_CACHE_HOME="/var/cache/indihub-ops-restic"
 mkdir -p "$XDG_CACHE_HOME"
 chmod 700 "$XDG_CACHE_HOME"
 
+require_argc() {
+  local expected="$1"
+  local actual="$2"
+  if [[ "$actual" -ne "$expected" ]]; then
+    echo "Unexpected argument count (expected $expected, got $actual)" >&2
+    exit 2
+  fi
+}
+
 case "$CMD" in
   r2-snapshots)
+    require_argc 0 "$#"
     if [[ ! -f "$BACKUP_ENV_FILE" ]]; then
       echo '{"configured":false,"snapshots":[],"stats":null,"error":"backup.env missing"}'
       exit 0
@@ -30,12 +51,17 @@ case "$CMD" in
       exit 0
     fi
     exec python3 - <<'PY'
-import json, subprocess
+import json, re, subprocess
+
+def redact(txt):
+    txt = re.sub(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", r"\1 [REDACTED]", txt, flags=re.I)
+    txt = re.sub(r"\b(AWS_SECRET_ACCESS_KEY|AWS_ACCESS_KEY_ID|RESTIC_PASSWORD)=[^\s\"']+", r"\1=[REDACTED]", txt, flags=re.I)
+    return txt
 
 def run_json(args):
     p = subprocess.run(args, capture_output=True, text=True, timeout=45)
     if p.returncode != 0:
-        raise RuntimeError((p.stderr or p.stdout or "restic failed").strip())
+        raise RuntimeError(redact((p.stderr or p.stdout or "restic failed").strip()))
     return json.loads(p.stdout)
 
 try:
@@ -47,13 +73,15 @@ try:
         stats = None
     out = []
     for s in snaps:
+        if not isinstance(s, dict):
+            continue
         out.append({
-            "id": s.get("id", ""),
-            "shortId": s.get("short_id", s.get("id", "")[:8]),
-            "time": s.get("time", ""),
-            "hostname": s.get("hostname", ""),
-            "tags": s.get("tags") or [],
-            "paths": s.get("paths") or [],
+            "id": str(s.get("id", "")),
+            "shortId": str(s.get("short_id", str(s.get("id", ""))[:8])),
+            "time": str(s.get("time", "")),
+            "hostname": str(s.get("hostname", "")),
+            "tags": [str(t) for t in (s.get("tags") or [])],
+            "paths": [str(p) for p in (s.get("paths") or [])],
         })
     out.sort(key=lambda x: x["time"], reverse=True)
     print(json.dumps({
@@ -67,14 +95,15 @@ except Exception as exc:
         "configured": True,
         "snapshots": [],
         "stats": None,
-        "error": str(exc)[:300],
+        "error": redact(str(exc))[:300],
     }))
 PY
     ;;
 
   r2-ls)
+    require_argc 1 "$#"
     SNAP_ID="${1:-}"
-    if [[ ! "$SNAP_ID" =~ ^[a-fA-F0-9]{6,64}$ ]]; then
+    if [[ ! "$SNAP_ID" =~ ^([a-f0-9]{8,64}|latest)$ ]]; then
       echo "Invalid snapshot id" >&2
       exit 2
     fi
@@ -88,7 +117,7 @@ PY
     set +a
     export OPS_SNAP_ID="$SNAP_ID"
     exec python3 - <<'PY'
-import json, os, subprocess
+import json, os, posixpath, subprocess
 
 snap_id = os.environ["OPS_SNAP_ID"]
 p = subprocess.run(
@@ -111,17 +140,20 @@ for line in p.stdout.splitlines():
         continue
     if obj.get("struct_type") == "snapshot":
         continue
-    path = obj.get("path")
-    if not path:
+    raw_path = obj.get("path")
+    if not isinstance(raw_path, str) or not raw_path:
         continue
+    if ".." in raw_path.split("/"):
+        continue
+    clean_path = posixpath.normpath(raw_path)
     if len(entries) >= 500:
         truncated = True
         break
     entries.append({
-        "path": path,
-        "type": obj.get("type", "file"),
+        "path": clean_path,
+        "type": str(obj.get("type", "file")),
         "size": int(obj.get("size") or 0),
-        "mtime": obj.get("mtime") or "",
+        "mtime": str(obj.get("mtime") or ""),
     })
 
 print(json.dumps({
@@ -133,24 +165,27 @@ PY
     ;;
 
   local-backups)
+    require_argc 0 "$#"
     exec python3 - <<'PY'
-import json, os
+import json, os, subprocess
 from pathlib import Path
 
 daily_dir = Path("/var/backups/indihub/daily")
 items = []
-if daily_dir.is_dir():
+if daily_dir.is_dir() and not daily_dir.is_symlink():
     dirs = sorted(
-        [d for d in daily_dir.iterdir() if d.is_dir()],
+        [d for d in daily_dir.iterdir() if d.is_dir() and not d.is_symlink()],
         key=lambda d: d.name,
         reverse=True,
     )
     for d in dirs[:20]:
         total_bytes = 0
         files = []
-        for root, _, filenames in os.walk(d):
+        for root, _, filenames in os.walk(d, followlinks=False):
             for fn in sorted(filenames):
                 fp = Path(root) / fn
+                if fp.is_symlink():
+                    continue
                 try:
                     sz = fp.stat().st_size
                 except OSError:
@@ -158,10 +193,22 @@ if daily_dir.is_dir():
                 total_bytes += sz
                 rel = str(fp.relative_to(d)).replace("\\", "/")
                 files.append({"path": rel, "sizeBytes": sz})
+        checksum_valid = None
+        sums_file = d / "postgres" / "SHA256SUMS"
+        if sums_file.is_file() and not sums_file.is_symlink():
+            chk = subprocess.run(
+                ["sha256sum", "-c", "--status", "SHA256SUMS"],
+                cwd=str(d / "postgres"),
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            checksum_valid = (chk.returncode == 0)
         items.append({
             "name": d.name,
             "totalBytes": total_bytes,
             "fileCount": len(files),
+            "checksumValid": checksum_valid,
             "files": files[:60],
         })
 print(json.dumps({"dailyDir": str(daily_dir), "backups": items}))
@@ -169,6 +216,7 @@ PY
     ;;
 
   backup-run)
+    require_argc 0 "$#"
     exec python3 - <<'PY'
 import json, subprocess
 
@@ -195,6 +243,7 @@ PY
     ;;
 
   restore-test)
+    require_argc 0 "$#"
     exec python3 - <<'PY'
 import json, subprocess
 
@@ -221,16 +270,19 @@ PY
     ;;
 
   backup-logs)
+    require_argc 0 "$#"
     exec journalctl -u indihub-backup.service -n 120 --no-pager -o short-iso
     ;;
 
   restore-logs)
+    require_argc 0 "$#"
     exec journalctl -u indihub-restore-test.service -n 120 --no-pager -o short-iso
     ;;
 
   security-summary)
+    require_argc 0 "$#"
     exec python3 - <<'PY'
-import datetime, glob, json, os, re, subprocess
+import datetime, glob, json, subprocess
 from pathlib import Path
 
 def read_tail(path, max_lines=200):
@@ -334,6 +386,10 @@ PY
     ;;
 
   csf-deny)
+    if [[ "$#" -lt 1 || "$#" -gt 2 ]]; then
+      echo "Usage: csf-deny <ip-or-cidr> [comment]" >&2
+      exit 2
+    fi
     RAW_IP="${1:-}"
     RAW_COMMENT="${2:-Blocked from DevOps Portal}"
     exec python3 - "$RAW_IP" "$RAW_COMMENT" <<'PY'
@@ -342,17 +398,44 @@ import ipaddress, json, re, subprocess, sys
 raw_ip = sys.argv[1].strip()
 raw_comment = sys.argv[2].strip() or "Blocked from DevOps Portal"
 
+def is_forbidden_v4_cgnat(net_or_ip):
+    cgnat = ipaddress.ip_network("100.64.0.0/10")
+    if isinstance(net_or_ip, ipaddress.IPv4Network):
+        return net_or_ip.overlaps(cgnat)
+    if isinstance(net_or_ip, ipaddress.IPv4Address):
+        return net_or_ip in cgnat
+    return False
+
 try:
     if "/" in raw_ip:
         net = ipaddress.ip_network(raw_ip, strict=False)
-        if net.prefixlen < 8 or net.is_private or net.is_loopback or net.is_reserved or net.is_multicast or net.is_link_local or net.is_unspecified:
-            print("Refusing to block broad, private, loopback, or reserved CIDR", file=sys.stderr)
+        if (
+            net.prefixlen < 8
+            or net.is_private
+            or net.is_loopback
+            or net.is_reserved
+            or net.is_multicast
+            or net.is_link_local
+            or net.is_unspecified
+            or is_forbidden_v4_cgnat(net)
+            or str(net).lower().startswith("::ffff:")
+        ):
+            print("Refusing to block broad, private, loopback, CGNAT, or reserved CIDR", file=sys.stderr)
             raise SystemExit(2)
         target = str(net)
     else:
         addr = ipaddress.ip_address(raw_ip)
-        if addr.is_private or addr.is_loopback or addr.is_reserved or addr.is_multicast or addr.is_link_local or addr.is_unspecified:
-            print("Refusing to block private/loopback/reserved IP", file=sys.stderr)
+        if (
+            addr.is_private
+            or addr.is_loopback
+            or addr.is_reserved
+            or addr.is_multicast
+            or addr.is_link_local
+            or addr.is_unspecified
+            or is_forbidden_v4_cgnat(addr)
+            or getattr(addr, "ipv4_mapped", None) is not None
+        ):
+            print("Refusing to block private/loopback/CGNAT/reserved IP", file=sys.stderr)
             raise SystemExit(2)
         target = str(addr)
 except ValueError:
@@ -370,6 +453,7 @@ PY
     ;;
 
   csf-unblock)
+    require_argc 1 "$#"
     RAW_IP="${1:-}"
     exec python3 - "$RAW_IP" <<'PY'
 import ipaddress, json, subprocess, sys

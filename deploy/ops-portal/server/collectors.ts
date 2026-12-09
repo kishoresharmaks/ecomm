@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import fs from "node:fs";
 import fsp from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
@@ -11,6 +10,7 @@ import { promisify } from "node:util";
 import type {
   AlertRuleItem,
   AuditEntry,
+  AuditIntegrityState,
   BackupMetricsState,
   BackupState,
   ContainerItem,
@@ -30,10 +30,14 @@ import {
   parseOpenApiSpec,
   parsePromTextfile,
   parseSsPorts,
+  redactSecrets,
+  sanitizeSingleLineText,
   validateBlockIp,
   validateContainerName,
   validateSnapshotId,
+  validateUnblockIp,
 } from "./allowlist.js";
+import { appendTamperEvidentAudit, loadAuditState } from "./audit.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -155,7 +159,10 @@ async function execOpsHelper(
   return stdout;
 }
 
-function inspectTlsCertExpiry(hostname: string, port = 443): Promise<{ daysRemaining: number | null; validTo: string | null }> {
+function inspectTlsCertExpiry(
+  hostname: string,
+  port = 443,
+): Promise<{ daysRemaining: number | null; validTo: string | null }> {
   return new Promise((resolve) => {
     const socket = tls.connect(
       {
@@ -235,11 +242,7 @@ function probeHttp(target: ProbeTarget): Promise<ProbeItem> {
             }
           }
 
-          const bodySnippet = Buffer.concat(chunks)
-            .toString("utf8")
-            .replace(/\s+/g, " ")
-            .trim()
-            .slice(0, 120);
+          const bodySnippet = sanitizeSingleLineText(Buffer.concat(chunks).toString("utf8"), 120);
 
           resolve({
             id: target.id,
@@ -273,7 +276,7 @@ function probeHttp(target: ProbeTarget): Promise<ProbeItem> {
         latencyMs: Date.now() - start,
         sslDaysRemaining: null,
         sslValidTo: null,
-        detail: errorMessage(err).slice(0, 140),
+        detail: sanitizeSingleLineText(errorMessage(err), 140),
         checkedAt,
       });
     });
@@ -322,7 +325,7 @@ function probeTcp(target: ProbeTarget): Promise<ProbeItem> {
         latencyMs: Date.now() - start,
         sslDaysRemaining: null,
         sslValidTo: null,
-        detail: errorMessage(err).slice(0, 140),
+        detail: sanitizeSingleLineText(errorMessage(err), 140),
         checkedAt,
       });
     });
@@ -361,7 +364,7 @@ export async function collectHostMetrics(): Promise<HostMetrics> {
   let diskFreeBytes = 0;
   let diskUsedPercent = 0;
   try {
-    const stat = fs.statfsSync(process.platform === "win32" ? process.cwd() : "/");
+    const stat = await fsp.statfs(process.platform === "win32" ? process.cwd() : "/");
     const bsize = Number(stat.bsize);
     diskTotalBytes = Number(stat.blocks) * bsize;
     diskFreeBytes = Number(stat.bavail) * bsize;
@@ -476,7 +479,9 @@ export async function restartDockerContainer(name: string): Promise<void> {
     25_000,
   );
   if (res.status < 200 || res.status >= 300) {
-    throw new Error(`Docker restart failed (HTTP ${res.status}): ${res.body.toString("utf8").slice(0, 160)}`);
+    throw new Error(
+      `Docker restart failed (HTTP ${res.status}): ${sanitizeSingleLineText(res.body.toString("utf8"), 160)}`,
+    );
   }
 }
 
@@ -548,10 +553,10 @@ export async function fetchDockerLogs(
       return {
         ts: raw.slice(0, spaceIdx),
         stream: valid,
-        line: raw.slice(spaceIdx + 1),
+        line: redactSecrets(raw.slice(spaceIdx + 1)),
       };
     }
-    return { ts: "", stream: valid, line: raw };
+    return { ts: "", stream: valid, line: redactSecrets(raw) };
   });
 }
 
@@ -561,8 +566,13 @@ export async function queryLokiLogs(params: {
   minutes?: number;
   limit?: number;
 }): Promise<Array<{ ts: string; stream: string; line: string }>> {
-  const limit = Math.min(Math.max(Number(params.limit ?? 120), 10), 250);
-  const minutes = Math.min(Math.max(Number(params.minutes ?? 60), 5), 1440);
+  const rawLimit = Number(params.limit ?? 120);
+  const rawMinutes = Number(params.minutes ?? 60);
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 10), 250) : 120;
+  const minutes = Number.isFinite(rawMinutes)
+    ? Math.min(Math.max(Math.floor(rawMinutes), 5), 1440)
+    : 60;
+
   const endNs = BigInt(Date.now()) * 1_000_000n;
   const startNs = endNs - BigInt(minutes) * 60_000_000_000n;
 
@@ -618,7 +628,7 @@ export async function queryLokiLogs(params: {
         tsNum: ms,
         ts: Number.isFinite(ms) ? new Date(ms).toISOString() : "",
         stream: streamLabel,
-        line,
+        line: redactSecrets(line),
       });
     }
   }
@@ -706,10 +716,10 @@ export async function collectAlerts(): Promise<{
           state: rule.state ?? "unknown",
           health: rule.health ?? "unknown",
           severity: rule.labels?.severity ?? "info",
-          summary:
-            rule.annotations?.summary ??
-            rule.annotations?.description ??
-            "",
+          summary: sanitizeSingleLineText(
+            rule.annotations?.summary ?? rule.annotations?.description ?? "",
+            200,
+          ),
           source: "prometheus",
         });
       }
@@ -721,7 +731,7 @@ export async function collectAlerts(): Promise<{
   } catch (err) {
     return {
       sourceStatus: "unavailable",
-      error: errorMessage(err).slice(0, 140),
+      error: sanitizeSingleLineText(errorMessage(err), 140),
       items: [],
     };
   }
@@ -790,15 +800,20 @@ export async function collectBackupState(
     const parsed = JSON.parse(r2Raw) as {
       configured: boolean;
       snapshots: R2SnapshotItem[];
+      stats?: { total_size?: number; total_file_count?: number } | null;
       error: string | null;
     };
     next.r2Snapshots = Array.isArray(parsed.snapshots) ? parsed.snapshots : [];
     next.r2LastSyncedAt = new Date().toISOString();
-    next.r2SyncError = parsed.error ?? null;
+    next.r2SyncError = parsed.error ? sanitizeSingleLineText(parsed.error, 180) : null;
+    next.r2RestoreSizeBytes =
+      typeof parsed.stats?.total_size === "number" ? parsed.stats.total_size : null;
+    next.r2FileCount =
+      typeof parsed.stats?.total_file_count === "number" ? parsed.stats.total_file_count : null;
     next.metrics.r2Configured = Boolean(parsed.configured);
     next.metrics.r2SnapshotCount = next.r2Snapshots.length;
   } catch (err) {
-    next.r2SyncError = errorMessage(err).slice(0, 180);
+    next.r2SyncError = sanitizeSingleLineText(errorMessage(err), 180);
   }
 
   try {
@@ -807,6 +822,7 @@ export async function collectBackupState(
       backups?: Array<{
         name: string;
         totalBytes: number;
+        checksumValid?: boolean | null;
         files: Array<{ path: string }>;
       }>;
     };
@@ -814,6 +830,7 @@ export async function collectBackupState(
       stamp: b.name,
       sizeBytes: b.totalBytes,
       files: b.files.map((f) => f.path),
+      checksumValid: b.checksumValid ?? null,
     }));
     next.localBackups = items;
   } catch {
@@ -822,28 +839,38 @@ export async function collectBackupState(
 
   try {
     const bLogs = await execOpsHelper(cfg.execBin, ["backup-logs"], 6000);
-    next.backupLogTail = bLogs.split(/\r?\n/).filter(Boolean).slice(-80);
+    next.backupLogTail = bLogs
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .slice(-80)
+      .map((l) => redactSecrets(l));
   } catch {
     // keep previous
   }
 
   try {
     const rLogs = await execOpsHelper(cfg.execBin, ["restore-logs"], 6000);
-    next.restoreLogTail = rLogs.split(/\r?\n/).filter(Boolean).slice(-80);
+    next.restoreLogTail = rLogs
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .slice(-80)
+      .map((l) => redactSecrets(l));
   } catch {
     // keep previous
   }
 
   try {
-    await fsp.mkdir(cfg.stateDir, { recursive: true });
+    await fsp.mkdir(cfg.stateDir, { recursive: true, mode: 0o750 });
     await fsp.writeFile(
       path.join(cfg.stateDir, "r2-cache.json"),
       JSON.stringify({
         r2Snapshots: next.r2Snapshots,
         r2LastSyncedAt: next.r2LastSyncedAt,
+        r2RestoreSizeBytes: next.r2RestoreSizeBytes ?? null,
+        r2FileCount: next.r2FileCount ?? null,
         localBackups: next.localBackups,
       }),
-      "utf8",
+      { encoding: "utf8", mode: 0o600 },
     );
   } catch {
     // ignore cache write issues
@@ -919,7 +946,7 @@ export async function collectSecurityState(cfg: RuntimeConfig): Promise<Security
   } catch (err) {
     return {
       collectedAt: new Date().toISOString(),
-      error: errorMessage(err).slice(0, 180),
+      error: sanitizeSingleLineText(errorMessage(err), 180),
       csfDenyList: [],
       lfdRecentBlocks: [],
       sshFailures: { recentFailures24h: 0, topOffenders: [], recentLines: [] },
@@ -941,24 +968,25 @@ export async function blockCsfIp(
     throw new Error(valid.reason);
   }
   const cleanComment =
-    comment.replace(/[^a-zA-Z0-9 _.:-]/g, "").trim().slice(0, 80) || "Blocked via Ops Portal";
+    sanitizeSingleLineText(comment, 80)
+      .replace(/[^a-zA-Z0-9 _.:-]/g, "")
+      .trim() || "Blocked via Ops Portal";
   const stdout = await execOpsHelper(cfg.execBin, ["csf-deny", valid.ip, cleanComment], 20_000);
   const parsed = JSON.parse(stdout) as { ip: string; output: string };
-  return { ip: parsed.ip, output: parsed.output };
+  return { ip: parsed.ip, output: sanitizeSingleLineText(parsed.output ?? "", 180) };
 }
 
 export async function unblockCsfIp(
   cfg: RuntimeConfig,
   rawIp: string,
 ): Promise<{ ip: string; output: string }> {
-  const trimmed = rawIp.trim();
-  const [addr] = trimmed.split("/");
-  if (!trimmed || net.isIP(addr) === 0) {
-    throw new Error("Invalid IP address.");
+  const valid = validateUnblockIp(rawIp);
+  if (!valid.ok) {
+    throw new Error(valid.reason);
   }
-  const stdout = await execOpsHelper(cfg.execBin, ["csf-unblock", trimmed], 20_000);
+  const stdout = await execOpsHelper(cfg.execBin, ["csf-unblock", valid.ip], 20_000);
   const parsed = JSON.parse(stdout) as { ip: string; output: string };
-  return { ip: parsed.ip, output: parsed.output };
+  return { ip: parsed.ip, output: sanitizeSingleLineText(parsed.output ?? "", 180) };
 }
 
 let cachedSpecMtime = 0;
@@ -989,7 +1017,7 @@ export async function loadOpenApiCatalog(repoDir: string): Promise<{
       specPath,
       count: 0,
       endpoints: [],
-      error: errorMessage(err).slice(0, 140),
+      error: sanitizeSingleLineText(errorMessage(err), 140),
     };
   }
 }
@@ -997,33 +1025,14 @@ export async function loadOpenApiCatalog(repoDir: string): Promise<{
 export async function appendAuditEntry(
   stateDir: string,
   entry: AuditEntry,
-): Promise<AuditEntry[]> {
-  const filePath = path.join(stateDir, "audit.jsonl");
-  try {
-    await fsp.mkdir(stateDir, { recursive: true });
-    await fsp.appendFile(filePath, `${JSON.stringify(entry)}\n`, "utf8");
-  } catch {
-    // ignore file lock/write error so operation state isn't lost
-  }
-  return loadAuditEntries(stateDir);
+): Promise<{ entries: AuditEntry[]; integrity: AuditIntegrityState }> {
+  return appendTamperEvidentAudit(stateDir, entry);
 }
 
-export async function loadAuditEntries(stateDir: string): Promise<AuditEntry[]> {
-  try {
-    const raw = await fsp.readFile(path.join(stateDir, "audit.jsonl"), "utf8");
-    const entries: AuditEntry[] = [];
-    for (const line of raw.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      try {
-        entries.push(JSON.parse(line) as AuditEntry);
-      } catch {
-        // skip corrupted line
-      }
-    }
-    return entries.slice(-60).reverse();
-  } catch {
-    return [];
-  }
+export async function loadAuditEntries(
+  stateDir: string,
+): Promise<{ entries: AuditEntry[]; integrity: AuditIntegrityState }> {
+  return loadAuditState(stateDir);
 }
 
 export function deriveOverallStatus(

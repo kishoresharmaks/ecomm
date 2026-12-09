@@ -14,7 +14,7 @@ import { formatBytes, formatDuration, formatIsoTime } from "../api.js";
 
 function StatusBadge({ status }: { status: HealthStatus | string }) {
   const norm = status.toLowerCase();
-  if (norm === "up" || norm === "active" || norm === "running" || norm === "healthy" || norm === "inactive") {
+  if (norm === "up" || norm === "active" || norm === "running" || norm === "healthy" || norm === "inactive" || norm === "ok") {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
         <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
@@ -64,7 +64,13 @@ const CATEGORY_LABELS: Record<ProbeItem["category"], string> = {
   ops: "Observability & Admin",
 };
 
-export function OverviewTab({ snapshot }: { snapshot: PortalSnapshot }) {
+export function OverviewTab({
+  snapshot,
+  isStale = false,
+}: {
+  snapshot: PortalSnapshot;
+  isStale?: boolean;
+}) {
   const host = snapshot.host;
   const categories: ProbeItem["category"][] = ["public", "internal", "datastore", "ops"];
   const firingAlerts = snapshot.alerts.items.filter((a) => a.state === "firing");
@@ -127,7 +133,7 @@ export function OverviewTab({ snapshot }: { snapshot: PortalSnapshot }) {
 
         <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
           <div className="flex items-center justify-between text-xs text-zinc-500">
-            <span>Node Uptime & Slot</span>
+            <span>Node Uptime &amp; Slot</span>
             <Server className="h-4 w-4 text-zinc-400" />
           </div>
           <div className="mt-2 flex items-center justify-between">
@@ -153,53 +159,70 @@ export function OverviewTab({ snapshot }: { snapshot: PortalSnapshot }) {
               Live Infrastructure Probes (15s Interval)
             </h2>
           </div>
-          <span className="font-mono text-[11px] text-zinc-500">
+          <span
+            className={`font-mono text-[11px] ${
+              isStale ? "font-semibold text-amber-500" : "text-zinc-500"
+            }`}
+          >
             Last probed: {formatIsoTime(snapshot.syncStatus.probesLastAt)}
+            {isStale ? " (stale)" : ""}
           </span>
         </div>
 
         <div className="divide-y divide-zinc-200 dark:divide-zinc-800/80">
-          {categories.map((cat) => {
-            const list = snapshot.probes.filter((p) => p.category === cat);
-            if (list.length === 0) return null;
-            return (
-              <div key={cat} className="p-4">
-                <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                  {CATEGORY_LABELS[cat]}
-                </div>
-                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                  {list.map((probe) => (
-                    <div
-                      key={probe.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/40"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                            {probe.label}
-                          </span>
-                          {probe.sslDaysRemaining !== null && (
-                            <span className="shrink-0 rounded border border-zinc-300 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:border-zinc-700 dark:text-zinc-400">
-                              SSL {probe.sslDaysRemaining}d
+          {snapshot.probes.length === 0 ? (
+            <div className="p-6 text-center text-xs text-zinc-500">
+              Probe results pending initial cycle...
+            </div>
+          ) : (
+            categories.map((cat) => {
+              const list = snapshot.probes.filter((p) => p.category === cat);
+              if (list.length === 0) return null;
+              return (
+                <div key={cat} className="p-4">
+                  <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                    {CATEGORY_LABELS[cat]}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                    {list.map((probe) => (
+                      <div
+                        key={probe.id}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/40"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                              {probe.label}
                             </span>
-                          )}
+                            {probe.sslDaysRemaining !== null && (
+                              <span
+                                className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                                  probe.sslDaysRemaining < 14
+                                    ? "border-rose-500/40 text-rose-500"
+                                    : "border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400"
+                                }`}
+                              >
+                                SSL {probe.sslDaysRemaining}d
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-zinc-500">
+                            {probe.detail}
+                          </div>
                         </div>
-                        <div className="mt-0.5 truncate font-mono text-[11px] text-zinc-500">
-                          {probe.detail}
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <StatusBadge status={probe.status} />
+                          <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+                            {probe.latencyMs}ms
+                          </span>
                         </div>
                       </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
-                        <StatusBadge status={probe.status} />
-                        <span className="font-mono text-[11px] tabular-nums text-zinc-500">
-                          {probe.latencyMs}ms
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </section>
 
@@ -218,7 +241,9 @@ export function OverviewTab({ snapshot }: { snapshot: PortalSnapshot }) {
               </h2>
             </div>
             <span className="font-mono text-[11px] text-zinc-500">
-              {firingAlerts.length} firing
+              {snapshot.alerts.sourceStatus === "unavailable"
+                ? "unavailable"
+                : `${firingAlerts.length} firing`}
             </span>
           </div>
 
@@ -227,6 +252,8 @@ export function OverviewTab({ snapshot }: { snapshot: PortalSnapshot }) {
               Prometheus unreachable ({snapshot.alerts.error}). Direct host, R2 backup, and security
               monitors remain fully operational.
             </div>
+          ) : snapshot.alerts.items.length === 0 ? (
+            <div className="p-4 text-xs text-zinc-500">No alerting rules loaded yet.</div>
           ) : (
             <div className="max-h-72 divide-y divide-zinc-200 overflow-y-auto dark:divide-zinc-800/80">
               {snapshot.alerts.items.map((rule) => (
@@ -251,31 +278,35 @@ export function OverviewTab({ snapshot }: { snapshot: PortalSnapshot }) {
             <div className="flex items-center gap-2">
               <Timer className="h-4 w-4 text-sky-500" />
               <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                Systemd Services & Timers
+                Systemd Services &amp; Timers
               </h2>
             </div>
             <ShieldCheck className="h-4 w-4 text-zinc-400" />
           </div>
 
-          <div className="max-h-72 divide-y divide-zinc-200 overflow-y-auto dark:divide-zinc-800/80">
-            {snapshot.systemdUnits.map((unit) => (
-              <div key={unit.name} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                <div className="min-w-0">
-                  <div className="truncate font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                    {unit.name}
+          {snapshot.systemdUnits.length === 0 ? (
+            <div className="p-4 text-xs text-zinc-500">No systemd unit telemetry reported yet.</div>
+          ) : (
+            <div className="max-h-72 divide-y divide-zinc-200 overflow-y-auto dark:divide-zinc-800/80">
+              {snapshot.systemdUnits.map((unit) => (
+                <div key={unit.name} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                  <div className="min-w-0">
+                    <div className="truncate font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                      {unit.name}
+                    </div>
+                    <div className="truncate font-mono text-[11px] text-zinc-500">
+                      {unit.nextElapse
+                        ? `Next: ${unit.nextElapse}`
+                        : unit.lastTrigger
+                          ? `Last: ${unit.lastTrigger}`
+                          : `SubState: ${unit.subState}`}
+                    </div>
                   </div>
-                  <div className="truncate font-mono text-[11px] text-zinc-500">
-                    {unit.nextElapse
-                      ? `Next: ${unit.nextElapse}`
-                      : unit.lastTrigger
-                        ? `Last: ${unit.lastTrigger}`
-                        : `SubState: ${unit.subState}`}
-                  </div>
+                  <StatusBadge status={unit.activeState} />
                 </div>
-                <StatusBadge status={unit.activeState} />
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
       </div>
     </div>

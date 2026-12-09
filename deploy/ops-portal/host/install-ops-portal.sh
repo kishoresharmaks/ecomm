@@ -14,8 +14,13 @@ ENV_FILE="/etc/indihub/ops-portal.env"
 
 echo "=== 1. Preparing state directory ($STATE_DIR) ==="
 mkdir -p "$STATE_DIR"
-chown indihub:indihub "$STATE_DIR"
+chown -R indihub:indihub "$STATE_DIR"
 chmod 750 "$STATE_DIR"
+shopt -s nullglob
+for f in "$STATE_DIR"/audit*.jsonl "$STATE_DIR"/r2-cache.json; do
+  chmod 600 "$f"
+done
+shopt -u nullglob
 
 echo "=== 2. Installing dependencies & building standalone Ops Portal bundle ==="
 NODE_BIN="$(su - indihub -c 'command -v node' 2>/dev/null || command -v node || true)"
@@ -78,7 +83,7 @@ systemctl daemon-reload
 systemctl enable --now indihub-ops.service
 systemctl restart indihub-ops.service
 
-echo "=== 7. Verifying loopback healthz ==="
+echo "=== 7. Verifying loopback binding & healthz ==="
 for i in $(seq 1 15); do
   if curl -fsS http://127.0.0.1:3500/healthz >/dev/null 2>&1; then
     break
@@ -88,4 +93,5 @@ done
 
 curl -fsS http://127.0.0.1:3500/healthz
 echo ""
+ss -tlnp | grep ':3500' || true
 systemctl status indihub-ops.service --no-pager -l | head -n 18

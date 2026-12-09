@@ -1,5 +1,6 @@
 import {
   Activity,
+  AlertTriangle,
   Box,
   ChevronDown,
   ChevronUp,
@@ -12,6 +13,7 @@ import {
   RefreshCw,
   ScrollText,
   ShieldAlert,
+  ShieldCheck,
   Sun,
   TerminalSquare,
 } from "lucide-react";
@@ -28,6 +30,9 @@ import { OverviewTab } from "./components/OverviewTab.js";
 import { SecurityTab } from "./components/SecurityTab.js";
 
 type TabId = "overview" | "backups" | "security" | "containers" | "logs" | "api";
+type SseConnectionState = "connected" | "reconnecting" | "disconnected";
+
+const STALE_AFTER_MS = 60_000;
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof Activity }> = [
   { id: "overview", label: "Health Matrix", icon: Activity },
@@ -41,12 +46,14 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof Activity }> = [
 export function App() {
   const [tab, setTab] = useState<TabId>("overview");
   const [dark, setDark] = useState<boolean>(() => {
+    if (typeof localStorage === "undefined") return true;
     const saved = localStorage.getItem("indihub-ops-theme");
     return saved ? saved === "dark" : true;
   });
   const [snapshot, setSnapshot] = useState<PortalSnapshot | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [sseConnected, setSseConnected] = useState(false);
+  const [sseState, setSseState] = useState<SseConnectionState>("reconnecting");
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -58,6 +65,11 @@ export function App() {
     document.documentElement.classList.toggle("dark", dark);
     localStorage.setItem("indihub-ops-theme", dark ? "dark" : "light");
   }, [dark]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 5000);
+    return () => clearInterval(id);
+  }, []);
 
   const showToast = useCallback((msg: string, isError = false) => {
     setToast({ msg, isError });
@@ -79,22 +91,40 @@ export function App() {
   useEffect(() => {
     void pullSnapshot();
     const es = new EventSource("/api/events");
+    let reconnectFailures = 0;
+
     es.addEventListener("snapshot", (event) => {
       try {
         const parsed = JSON.parse((event as MessageEvent<string>).data) as PortalSnapshot;
         setSnapshot(parsed);
         setLoadError(null);
-        setSseConnected(true);
+        setSseState("connected");
+        reconnectFailures = 0;
       } catch {
         // ignore parse glitch
       }
     });
-    es.onopen = () => setSseConnected(true);
-    es.onerror = () => setSseConnected(false);
+    es.onopen = () => {
+      reconnectFailures = 0;
+      setSseState("connected");
+    };
+    es.onerror = () => {
+      reconnectFailures += 1;
+      setSseState(reconnectFailures >= 3 || es.readyState === EventSource.CLOSED ? "disconnected" : "reconnecting");
+    };
     return () => {
       es.close();
     };
   }, [pullSnapshot]);
+
+  // Automatic polling fallback whenever SSE is reconnecting or disconnected
+  useEffect(() => {
+    if (sseState === "connected") return;
+    const id = setInterval(() => {
+      void pullSnapshot();
+    }, 15_000);
+    return () => clearInterval(id);
+  }, [sseState, pullSnapshot]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -108,7 +138,7 @@ export function App() {
   }, []);
 
   async function executeConfirm() {
-    if (!confirmState) return;
+    if (!confirmState || confirmBusy) return;
     setConfirmBusy(true);
     try {
       await confirmState.onConfirm();
@@ -119,6 +149,10 @@ export function App() {
       setConfirmBusy(false);
     }
   }
+
+  const lastProbeIso = snapshot?.syncStatus.probesLastAt || snapshot?.generatedAt || null;
+  const lastProbeMs = lastProbeIso ? Date.parse(lastProbeIso) : NaN;
+  const isStale = Boolean(snapshot && (!Number.isFinite(lastProbeMs) || nowMs - lastProbeMs > STALE_AFTER_MS));
 
   const paletteActions: PaletteAction[] = useMemo(
     () => [
@@ -178,6 +212,22 @@ export function App() {
           ? "border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400"
           : "border-zinc-500/40 bg-zinc-500/10 text-zinc-500";
 
+  const sseBadgeClass =
+    sseState === "connected"
+      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+      : sseState === "reconnecting"
+        ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+        : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400";
+
+  const sseBadgeLabel =
+    sseState === "connected"
+      ? "LIVE SSE"
+      : sseState === "reconnecting"
+        ? "RECONNECTING"
+        : "DISCONNECTED (POLL)";
+
+  const auditIntegrity = snapshot?.auditIntegrity;
+
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-900 dark:bg-[#09090b] dark:text-zinc-100">
       {/* Sticky Top Operations Bar */}
@@ -188,7 +238,7 @@ export function App() {
               <TerminalSquare className="h-4 w-4 text-sky-500" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-semibold tracking-tight">
                   1HandIndia DevOps &amp; Security Console
                 </span>
@@ -198,23 +248,27 @@ export function App() {
                   <span className="h-1.5 w-1.5 rounded-full bg-current" />
                   {overall}
                 </span>
+                {isStale && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                    <AlertTriangle className="h-3 w-3" />
+                    STALE DATA
+                  </span>
+                )}
               </div>
               <div className="font-mono text-[10px] text-zinc-500">
                 dev-prod.1handindia.com · Isolated systemd unit (127.0.0.1:3500)
+                {snapshot ? ` · evt #${snapshot.eventId}` : ""}
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10px] ${
-                sseConnected
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                  : "border-zinc-300 text-zinc-500 dark:border-zinc-800"
-              }`}
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10px] ${sseBadgeClass}`}
+              title={`Stream status: ${sseState}`}
             >
               <Radio className="h-3 w-3" />
-              {sseConnected ? "LIVE SSE" : "POLLING"}
+              {sseBadgeLabel}
             </span>
 
             {snapshot?.userEmail && (
@@ -227,6 +281,7 @@ export function App() {
               type="button"
               onClick={() => setPaletteOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs text-zinc-600 hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
+              aria-label="Open command palette"
             >
               <Command className="h-3.5 w-3.5" />
               <span className="hidden font-mono text-[11px] sm:inline">K</span>
@@ -255,7 +310,11 @@ export function App() {
         </div>
 
         {/* Navigation Strip */}
-        <div className="mx-auto flex max-w-[1440px] gap-1 overflow-x-auto px-4 sm:px-6">
+        <div
+          className="mx-auto flex max-w-[1440px] gap-1 overflow-x-auto px-4 sm:px-6"
+          role="tablist"
+          aria-label="Operations Console Sections"
+        >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -263,6 +322,8 @@ export function App() {
               <button
                 key={item.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setTab(item.id)}
                 className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
                   active
@@ -281,18 +342,45 @@ export function App() {
       {/* Main Content */}
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
         {loadError && (
-          <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 font-mono text-xs text-rose-600 dark:text-rose-400">
-            API sync error: {loadError}
+          <div
+            role="alert"
+            className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 font-mono text-xs text-rose-600 dark:text-rose-400"
+          >
+            <span>API sync error: {loadError}</span>
+            <button
+              type="button"
+              onClick={() => void pullSnapshot()}
+              className="rounded border border-rose-500/40 px-2 py-0.5 text-[11px] hover:bg-rose-500/20"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {isStale && snapshot && (
+          <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 font-mono text-xs text-amber-700 dark:text-amber-300">
+            Telemetry appears stale (last probe sync: {formatIsoTime(lastProbeIso)}). Polling fallback
+            is active; verify `indihub-ops.service` if timestamps do not advance.
           </div>
         )}
 
         {!snapshot ? (
-          <div className="rounded-xl border border-zinc-200 bg-white p-12 text-center font-mono text-xs text-zinc-500 dark:border-zinc-800 dark:bg-[#111114]">
-            Connecting to 1HandIndia Ops Control Plane...
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="h-28 animate-pulse rounded-xl border border-zinc-200 bg-white dark:border-zinc-800/80 dark:bg-[#111114]"
+                />
+              ))}
+            </div>
+            <div className="rounded-xl border border-zinc-200 bg-white p-10 text-center font-mono text-xs text-zinc-500 dark:border-zinc-800 dark:bg-[#111114]">
+              Connecting to 1HandIndia Ops Control Plane...
+            </div>
           </div>
         ) : (
           <>
-            {tab === "overview" && <OverviewTab snapshot={snapshot} />}
+            {tab === "overview" && <OverviewTab snapshot={snapshot} isStale={isStale} />}
             {tab === "backups" && (
               <BackupsTab
                 backups={snapshot.backups}
@@ -338,13 +426,32 @@ export function App() {
             <button
               type="button"
               onClick={() => setAuditOpen((o) => !o)}
+              aria-expanded={auditOpen}
               className="flex w-full items-center justify-between px-4 py-3 text-left"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <History className="h-4 w-4 text-zinc-400" />
                 <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                   Operator Audit Trail ({snapshot.auditLog.length} recent events)
                 </span>
+                {auditIntegrity && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${
+                      auditIntegrity.status === "ok"
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                        : auditIntegrity.status === "degraded"
+                          ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                          : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                    }`}
+                  >
+                    <ShieldCheck className="h-3 w-3" />
+                    {auditIntegrity.status === "ok"
+                      ? `CHAIN VERIFIED (${auditIntegrity.verifiedChainRecords})`
+                      : auditIntegrity.status === "degraded"
+                        ? `CORRUPTED LINES: ${auditIntegrity.corruptedLines}`
+                        : "AUDIT CHAIN WARNING"}
+                  </span>
+                )}
               </div>
               {auditOpen ? (
                 <ChevronUp className="h-4 w-4 text-zinc-400" />
@@ -362,15 +469,18 @@ export function App() {
                 ) : (
                   snapshot.auditLog.map((entry, i) => (
                     <div
-                      key={`${entry.timestamp}-${i}`}
+                      key={`${entry.timestamp}-${entry.seq ?? i}`}
                       className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 font-mono text-[11px]"
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2.5">
                         <span
                           className={`h-1.5 w-1.5 rounded-full ${
                             entry.ok ? "bg-emerald-500" : "bg-rose-500"
                           }`}
                         />
+                        {entry.seq !== undefined && (
+                          <span className="text-zinc-400">#{entry.seq}</span>
+                        )}
                         <span className="text-zinc-500">{formatIsoTime(entry.timestamp)}</span>
                         <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                           {entry.actor}
@@ -380,7 +490,14 @@ export function App() {
                         </span>
                         <span className="text-sky-600 dark:text-sky-400">{entry.target}</span>
                       </div>
-                      <span className="truncate text-zinc-500">{entry.detail}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-zinc-500">{entry.detail}</span>
+                        {entry.hash && (
+                          <span className="text-[10px] text-zinc-400" title={`sha256: ${entry.hash}`}>
+                            {entry.hash.slice(0, 8)}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   ))
                 )}
@@ -394,6 +511,7 @@ export function App() {
       {toast && (
         <div
           role="status"
+          aria-live="polite"
           className={`fixed right-5 bottom-5 z-50 max-w-sm rounded-lg border px-4 py-2.5 text-xs font-medium shadow-xl ${
             toast.isError
               ? "border-rose-500/40 bg-rose-950 text-rose-100"

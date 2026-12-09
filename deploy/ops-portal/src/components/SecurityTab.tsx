@@ -30,6 +30,7 @@ export function SecurityTab({
   const [syncing, setSyncing] = useState(false);
 
   async function handleRefresh() {
+    if (syncing) return;
     setSyncing(true);
     try {
       await refreshSecurity();
@@ -47,7 +48,9 @@ export function SecurityTab({
     if (!clean) return;
     onConfirm({
       title: `Block IP ${clean} in CSF Firewall?`,
-      description: `Executes 'csf -d ${clean}' on indihub-vps with reason "${reason}". Private, loopback, and reserved IP ranges are rejected automatically.`,
+      actionLabel: "csf -d (Permanent Deny Rule)",
+      target: clean,
+      description: `Executes 'csf -d ${clean}' on indihub-vps with comment "${reason}". Private, loopback, CGNAT, and reserved IP ranges are rejected on both frontend and root wrapper.`,
       confirmLabel: `Block ${clean}`,
       tone: "danger",
       onConfirm: async () => {
@@ -62,7 +65,9 @@ export function SecurityTab({
   function promptUnblockIp(targetIp: string) {
     onConfirm({
       title: `Unblock ${targetIp} from CSF Deny List?`,
-      description: `Executes 'csf -dr ${targetIp}' to remove this rule from /etc/csf/csf.deny.`,
+      actionLabel: "csf -dr (Remove Firewall Deny)",
+      target: targetIp,
+      description: `Executes 'csf -dr ${targetIp}' to remove this entry from /etc/csf/csf.deny.`,
       confirmLabel: "Remove Block",
       tone: "warning",
       onConfirm: async () => {
@@ -91,7 +96,7 @@ export function SecurityTab({
           </div>
           <div>
             <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              CSF Firewall, Intrusion Defense, Ports & Certificates
+              CSF Firewall, Intrusion Defense, Ports &amp; Certificates
             </h2>
             <p className="font-mono text-[11px] text-zinc-500">
               Last collected: {formatIsoTime(security.collectedAt)} · {security.csfDenyList.length}{" "}
@@ -108,7 +113,7 @@ export function SecurityTab({
           className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-          Sync Security
+          {syncing ? "Syncing..." : "Sync Security"}
         </button>
       </div>
 
@@ -133,10 +138,14 @@ export function SecurityTab({
             }}
           >
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+              <label
+                htmlFor="csf-ip-input"
+                className="mb-1 block text-[11px] font-medium text-zinc-500"
+              >
                 IPv4 / IPv6 / CIDR (Public Only)
               </label>
               <input
+                id="csf-ip-input"
                 value={ipInput}
                 onChange={(e) => setIpInput(e.target.value)}
                 placeholder="e.g. 203.0.113.45 or 198.51.100.0/24"
@@ -144,10 +153,14 @@ export function SecurityTab({
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+              <label
+                htmlFor="csf-comment-input"
+                className="mb-1 block text-[11px] font-medium text-zinc-500"
+              >
                 Audit Reason Comment
               </label>
               <input
+                id="csf-comment-input"
                 value={commentInput}
                 onChange={(e) => setCommentInput(e.target.value)}
                 maxLength={80}
@@ -211,6 +224,7 @@ export function SecurityTab({
               value={denyFilter}
               onChange={(e) => setDenyFilter(e.target.value)}
               placeholder="Filter IP or comment..."
+              aria-label="Filter CSF deny list"
               className="w-44 rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
             />
           </div>
@@ -276,26 +290,34 @@ export function SecurityTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200 font-mono dark:divide-zinc-800/80">
-                {security.listeningPorts.map((lp) => (
-                  <tr key={`${lp.localAddr}:${lp.port}`}>
-                    <td className="px-4 py-2 text-zinc-700 dark:text-zinc-300">{lp.localAddr}</td>
-                    <td className="px-4 py-2 font-semibold text-zinc-900 dark:text-zinc-100">
-                      {lp.port}
-                    </td>
-                    <td className="px-4 py-2 text-zinc-600 dark:text-zinc-400">{lp.process}</td>
-                    <td className="px-4 py-2">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                          lp.exposure === "public"
-                            ? "border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                            : "border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                        }`}
-                      >
-                        {lp.exposure}
-                      </span>
+                {security.listeningPorts.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-6 text-center text-zinc-500">
+                      No listening sockets parsed.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  security.listeningPorts.map((lp) => (
+                    <tr key={`${lp.localAddr}:${lp.port}`}>
+                      <td className="px-4 py-2 text-zinc-700 dark:text-zinc-300">{lp.localAddr}</td>
+                      <td className="px-4 py-2 font-semibold text-zinc-900 dark:text-zinc-100">
+                        {lp.port}
+                      </td>
+                      <td className="px-4 py-2 text-zinc-600 dark:text-zinc-400">{lp.process}</td>
+                      <td className="px-4 py-2">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                            lp.exposure === "public"
+                              ? "border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                              : "border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                          }`}
+                        >
+                          {lp.exposure}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
