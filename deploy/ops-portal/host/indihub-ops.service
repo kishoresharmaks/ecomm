@@ -1,0 +1,29 @@
+[Unit]
+Description=1HandIndia DevOps, R2 Backup & Security Console (127.0.0.1:3500)
+Documentation=https://dev-prod.1handindia.com
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=indihub
+Group=indihub
+SupplementaryGroups=docker adm
+WorkingDirectory=/var/www/indihub/deploy/ops-portal
+EnvironmentFile=/etc/indihub/ops-portal.env
+ExecStart=/usr/bin/node /var/www/indihub/deploy/ops-portal/dist/server.mjs
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=indihub-ops
+
+NoNewPrivileges=no
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+
+[Install]
+WantedBy=multi-user.target
