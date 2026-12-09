@@ -119,7 +119,7 @@ groups:
           description: "The scheduled 1HandIndia backup reported indihub_backup_last_status == 0. Inspect journalctl -u indihub-backup."
 
       - alert: BackupStale
-        expr: ((((time() - indihub_backup_last_success_timestamp) / 3600) * (indihub_backup_last_success_timestamp > 0)) or vector(0)) > 26
+        expr: (((time() - (indihub_backup_last_success_timestamp > 0)) / 3600) or vector(0)) > 26
         for: 15m
         labels:
           severity: critical

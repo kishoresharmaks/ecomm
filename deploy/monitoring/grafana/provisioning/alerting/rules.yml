@@ -648,7 +648,7 @@ groups:
             relativeTimeRange: { from: 300, to: 0 }
             model:
               datasource: { type: prometheus, uid: prometheus }
-              expr: (((time() - indihub_backup_last_success_timestamp) / 3600) * (indihub_backup_last_success_timestamp > 0)) or vector(0)
+              expr: ((time() - (indihub_backup_last_success_timestamp > 0)) / 3600) or vector(0)
               instant: true
               refId: A
           - refId: B
