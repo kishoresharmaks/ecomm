@@ -282,13 +282,20 @@ PY
   security-summary)
     require_argc 0 "$#"
     exec python3 - <<'PY'
-import datetime, glob, json, subprocess
+import datetime, glob, json, os, subprocess
 from pathlib import Path
 
-def read_tail(path, max_lines=200):
+def read_tail(path, max_lines=200, max_bytes=262144):
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            lines = f.read().splitlines()
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            offset = max(0, size - max_bytes)
+            f.seek(offset, os.SEEK_SET)
+            chunk = f.read().decode("utf-8", errors="replace")
+        lines = chunk.splitlines()
+        if offset > 0 and lines:
+            lines = lines[1:]
         return lines[-max_lines:]
     except OSError:
         return []
