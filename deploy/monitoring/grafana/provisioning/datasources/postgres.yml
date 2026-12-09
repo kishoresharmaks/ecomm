@@ -1,0 +1,21 @@
+apiVersion: 1
+
+datasources:
+  - name: PostgreSQL
+    uid: postgres
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: ${GF_PG_HOST}
+    user: ${GF_PG_USER}
+    isDefault: false
+    editable: false
+    jsonData:
+      database: ${GF_PG_DATABASE}
+      sslmode: disable
+      maxOpenConns: 3
+      maxIdleConns: 1
+      connMaxLifetime: 14400
+      postgresVersion: 1600
+      timescaledb: false
+    secureJsonData:
+      password: ${GF_PG_PASSWORD}

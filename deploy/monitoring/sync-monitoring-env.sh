@@ -24,7 +24,7 @@ chmod 700 \
   "$MON_DIR/promtail-positions"
 
 python3 - "$ENV_FILE" "$MON_ENV" <<'PY'
-import pathlib, re, secrets, sys
+import pathlib, re, secrets, sys, urllib.parse
 
 env_path = pathlib.Path(sys.argv[1])
 mon_path = pathlib.Path(sys.argv[2])
@@ -56,6 +56,12 @@ if not db_url:
     raise SystemExit("DATABASE_URL must be set in .env.production")
 
 clean_pg_dsn = re.sub(r"\?.*$", "", db_url) + "?sslmode=disable"
+parsed_pg = urllib.parse.urlparse(clean_pg_dsn)
+pg_host = f"{parsed_pg.hostname or '127.0.0.1'}:{parsed_pg.port or 5432}"
+pg_user = urllib.parse.unquote(parsed_pg.username or "")
+pg_pass = urllib.parse.unquote(parsed_pg.password or "")
+pg_db = parsed_pg.path.lstrip("/")
+
 redis_pw = src.get("REDIS_PASSWORD", "").strip()
 redis_port = src.get("REDIS_PORT", "").strip() or "6379"
 redis_addr = f"redis://127.0.0.1:{redis_port}"
@@ -73,6 +79,10 @@ smtp_tls = src.get("GF_SMTP_STARTTLS_POLICY", "").strip() or prev.get("GF_SMTP_S
 
 lines = [
     f"DATA_SOURCE_NAME={clean_pg_dsn}",
+    f"GF_PG_HOST={pg_host}",
+    f"GF_PG_USER={pg_user}",
+    f"GF_PG_PASSWORD={pg_pass}",
+    f"GF_PG_DATABASE={pg_db}",
     f"REDIS_ADDR={redis_addr}",
     f"REDIS_PASSWORD={redis_pw}",
     f"GF_SECURITY_ADMIN_USER={gf_user}",
@@ -90,5 +100,5 @@ if smtp_pass:
     lines.append(f"GF_SMTP_PASSWORD={smtp_pass}")
 mon_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 mon_path.chmod(0o600)
-print(f"Synced {mon_path} (chmod 600, GF_SECURITY_ADMIN_USER={gf_user}, GF_SECURITY_ADMIN_PASSWORD_LEN={len(gf_pass)}, GF_SMTP_ENABLED={smtp_enabled})")
+print(f"Synced {mon_path} (chmod 600, GF_PG_HOST={pg_host}, GF_PG_DATABASE={pg_db}, GF_SECURITY_ADMIN_USER={gf_user}, GF_SECURITY_ADMIN_PASSWORD_LEN={len(gf_pass)}, GF_SMTP_ENABLED={smtp_enabled})")
 PY
