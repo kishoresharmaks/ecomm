@@ -14,6 +14,7 @@ import type {
   BackupMetricsState,
   BackupState,
   ContainerItem,
+  ErrorSummaryState,
   HealthStatus,
   HostMetrics,
   LocalBackupItem,
@@ -38,6 +39,11 @@ import {
   validateUnblockIp,
 } from "./allowlist.js";
 import { appendTamperEvidentAudit, loadAuditState } from "./audit.js";
+import {
+  computeEventKey,
+  parseRawLogToErrorCandidate,
+  type ErrorCandidate,
+} from "./errors.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -637,6 +643,211 @@ export async function queryLokiLogs(params: {
     .sort((a, b) => b.tsNum - a.tsNum)
     .slice(0, limit)
     .map(({ ts, stream, line }) => ({ ts, stream, line }));
+}
+
+async function queryLokiRawRange(query: string, startMs: number, endMs: number, limit: number) {
+  const startNs = BigInt(Math.max(0, Math.floor(startMs))) * 1_000_000n;
+  const endNs = BigInt(Math.max(0, Math.floor(endMs))) * 1_000_000n;
+  const qs = new URLSearchParams({
+    query,
+    start: startNs.toString(),
+    end: endNs.toString(),
+    limit: String(limit),
+    direction: "forward",
+  });
+  const url = `http://127.0.0.1:3100/loki/api/v1/query_range?${qs.toString()}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
+  if (!res.ok) {
+    throw new Error(`Loki HTTP ${res.status}`);
+  }
+  const payload = (await res.json()) as {
+    data?: {
+      result?: Array<{
+        stream?: Record<string, string>;
+        values?: Array<[string, string]>;
+      }>;
+    };
+  };
+  const rows: Array<{ ts: string; stream: string; line: string }> = [];
+  for (const s of payload.data?.result ?? []) {
+    const streamLabel =
+      s.stream?.container || s.stream?.container_name || s.stream?.job || s.stream?.filename || "loki";
+    for (const [tsStr, line] of s.values ?? []) {
+      const ms = Math.floor(Number(tsStr) / 1_000_000);
+      rows.push({
+        ts: Number.isFinite(ms) ? new Date(ms).toISOString() : new Date().toISOString(),
+        stream: streamLabel,
+        line,
+      });
+    }
+  }
+  return rows;
+}
+
+export function buildInfraErrorCandidates(
+  probes: ProbeItem[],
+  backups: BackupState,
+  nowMs = Date.now(),
+): ErrorCandidate[] {
+  const candidates: ErrorCandidate[] = [];
+  const bucket5m = Math.floor(nowMs / 300_000);
+
+  for (const probe of probes) {
+    if (probe.status !== "down") continue;
+    const ts = probe.checkedAt || new Date(nowMs).toISOString();
+    const detail = sanitizeSingleLineText(probe.detail || "Health probe failed", 200);
+    const title = `Probe Down — ${probe.label}`;
+    candidates.push({
+      timestamp: ts,
+      source: probe.id,
+      service: probe.id,
+      category: "infra-probe",
+      severity: probe.category === "datastore" || probe.category === "public" ? "critical" : "error",
+      errorName: probe.httpStatus ? `HTTP_${probe.httpStatus}` : "ProbeDown",
+      message: `${probe.label} (${probe.target}): ${detail}`,
+      title,
+      method: probe.target.startsWith("http") ? "GET" : null,
+      path: probe.target.startsWith("http") ? probe.target : null,
+      statusCode: probe.httpStatus,
+      requestId: null,
+      stackPreview: null,
+      rawLine: `[probe:${probe.id}] status=${probe.status} detail=${detail}`,
+      eventKey: computeEventKey(String(bucket5m), `probe:${probe.id}`, detail),
+    });
+  }
+
+  if (backups.metrics.lastStatus === 0 && backups.metrics.lastAttemptTs) {
+    const ts = new Date(backups.metrics.lastAttemptTs * 1000).toISOString();
+    candidates.push({
+      timestamp: ts,
+      source: "indihub-backup.service",
+      service: "indihub-backup",
+      category: "backup",
+      severity: "critical",
+      errorName: "BackupFailed",
+      message: "Daily PostgreSQL + R2 encrypted backup reported failed exit status (0).",
+      title: "Backup Failed — indihub-backup.service",
+      method: null,
+      path: null,
+      statusCode: null,
+      requestId: null,
+      stackPreview: backups.backupLogTail.slice(-6).map((l) => redactSecrets(l)).join("\n") || null,
+      rawLine: `indihub-backup.service failed at attemptTs=${backups.metrics.lastAttemptTs}`,
+      eventKey: computeEventKey(String(backups.metrics.lastAttemptTs), "backup", "lastStatus=0"),
+    });
+  }
+
+  if (backups.metrics.restoreTestLastStatus === 0) {
+    const ts = new Date(nowMs).toISOString();
+    candidates.push({
+      timestamp: ts,
+      source: "indihub-restore-test.service",
+      service: "indihub-restore-test",
+      category: "backup",
+      severity: "error",
+      errorName: "RestoreDrillFailed",
+      message: "Automated pg_restore verification drill reported failed status (0).",
+      title: "Restore Drill Failed — indihub-restore-test.service",
+      method: null,
+      path: null,
+      statusCode: null,
+      requestId: null,
+      stackPreview: backups.restoreLogTail.slice(-6).map((l) => redactSecrets(l)).join("\n") || null,
+      rawLine: `indihub-restore-test.service failed (bucket=${bucket5m})`,
+      eventKey: computeEventKey(String(Math.floor(nowMs / 3_600_000)), "restore-test", "lastStatus=0"),
+    });
+  }
+
+  return candidates;
+}
+
+export async function collectErrorLogEntries(params: {
+  sinceMs: number | null;
+  containers: ContainerItem[];
+  probes: ProbeItem[];
+  backups: BackupState;
+}): Promise<{
+  candidates: ErrorCandidate[];
+  sourceMode: ErrorSummaryState["sourceMode"];
+  ingestError: string | null;
+}> {
+  const nowMs = Date.now();
+  const sixHoursAgo = nowMs - 6 * 60 * 60 * 1000;
+  const startMs =
+    params.sinceMs && Number.isFinite(params.sinceMs)
+      ? Math.max(params.sinceMs - 10_000, sixHoursAgo)
+      : nowMs - 60 * 60 * 1000;
+
+  const infraCandidates = buildInfraErrorCandidates(params.probes, params.backups, nowMs);
+  const candidates: ErrorCandidate[] = [...infraCandidates];
+
+  try {
+    const [appRows, nginxRows] = await Promise.all([
+      queryLokiRawRange(
+        `{container=~"indihub-api-.*|indihub-worker"} |~ "\\"level\\":(50|60)|(?i)(unhandled|exception|fatal|typeerror|referenceerror|econnrefused|error \\\\[)"`,
+        startMs,
+        nowMs,
+        250,
+      ),
+      queryLokiRawRange(
+        `{job="nginx", log_type=~"access|error"} |~ "\\" [5][0-9]{2} |\\\\[(error|crit|alert|emerg)\\\\]"`,
+        startMs,
+        nowMs,
+        150,
+      ).catch(() => [] as Array<{ ts: string; stream: string; line: string }>),
+    ]);
+
+    for (const row of [...appRows, ...nginxRows]) {
+      const parsed = parseRawLogToErrorCandidate(row);
+      if (parsed) candidates.push(parsed);
+    }
+
+    return {
+      candidates,
+      sourceMode: "loki",
+      ingestError: null,
+    };
+  } catch (err) {
+    // Fallback to Docker socket tailing of running API/Worker containers when Loki is unavailable
+    const targets = params.containers
+      .filter(
+        (c) =>
+          c.state === "running" &&
+          c.restartAllowed &&
+          /^indihub-(api-(blue|green)|worker)$/.test(c.name),
+      )
+      .map((c) => c.name);
+
+    const fallbackTargets =
+      targets.length > 0 ? targets : ["indihub-api-blue", "indihub-api-green", "indihub-worker"];
+
+    let anyDockerRead = false;
+    for (const name of fallbackTargets) {
+      try {
+        const rows = await fetchDockerLogs(name, 120);
+        anyDockerRead = true;
+        for (const row of rows) {
+          const parsed = parseRawLogToErrorCandidate({
+            ts: row.ts || new Date(nowMs).toISOString(),
+            stream: row.stream || name,
+            line: row.line,
+          });
+          if (parsed) candidates.push(parsed);
+        }
+      } catch {
+        // Container might not exist on inactive slot
+      }
+    }
+
+    return {
+      candidates,
+      sourceMode: anyDockerRead ? "docker" : "idle",
+      ingestError: sanitizeSingleLineText(
+        `Loki unavailable (${errorMessage(err)}); ${anyDockerRead ? "using Docker socket fallback" : "no Docker fallback logs read"}`,
+        160,
+      ),
+    };
+  }
 }
 
 export async function collectSystemdUnits(): Promise<SystemdUnitItem[]> {

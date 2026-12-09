@@ -1,8 +1,11 @@
 import type {
   BackupState,
+  ErrorIssueStatus,
+  ErrorSummaryState,
   OpenApiEndpointItem,
   PortalSnapshot,
   SecurityState,
+  TrackedErrorIssue,
 } from "../shared/types.js";
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -123,6 +126,57 @@ export function fetchOpenApiCatalog(): Promise<{
   error: string | null;
 }> {
   return requestJson("/api/openapi");
+}
+
+export function fetchTrackedErrors(params: {
+  status?: string;
+  severity?: string;
+  source?: string;
+  q?: string;
+  limit?: number;
+}): Promise<{
+  summary: ErrorSummaryState;
+  filteredTotal: number;
+  issues: TrackedErrorIssue[];
+}> {
+  const qs = new URLSearchParams();
+  if (params.status) qs.set("status", params.status);
+  if (params.severity) qs.set("severity", params.severity);
+  if (params.source) qs.set("source", params.source);
+  if (params.q) qs.set("q", params.q);
+  if (params.limit) qs.set("limit", String(params.limit));
+  return requestJson(`/api/errors?${qs.toString()}`);
+}
+
+export function syncTrackedErrorsNow(): Promise<{
+  ok: boolean;
+  summary: ErrorSummaryState;
+  issues: TrackedErrorIssue[];
+}> {
+  return requestJson("/api/errors/sync", { method: "POST" });
+}
+
+export function updateTrackedErrorStatusApi(
+  id: string,
+  status: ErrorIssueStatus,
+  note?: string,
+): Promise<{
+  ok: boolean;
+  issue: TrackedErrorIssue;
+  summary: ErrorSummaryState;
+}> {
+  return requestJson("/api/errors/status", {
+    method: "POST",
+    body: JSON.stringify({ id, status, ...(note !== undefined ? { note } : {}) }),
+  });
+}
+
+export function clearResolvedErrorsApi(): Promise<{
+  ok: boolean;
+  removedCount: number;
+  summary: ErrorSummaryState;
+}> {
+  return requestJson("/api/errors/clear-resolved", { method: "POST" });
 }
 
 export function formatBytes(bytes: number | null | undefined): string {

@@ -171,6 +171,69 @@ export interface OpenApiEndpointItem {
   parameters: Array<{ name: string; in: string; required: boolean }>;
 }
 
+export type ErrorIssueSeverity = "critical" | "error" | "warn";
+export type ErrorIssueStatus = "open" | "acknowledged" | "resolved" | "ignored";
+export type ErrorIssueCategory =
+  | "api"
+  | "worker"
+  | "nginx-5xx"
+  | "nginx-error"
+  | "infra-probe"
+  | "backup"
+  | "other";
+
+export interface ErrorSampleEvent {
+  eventKey: string;
+  timestamp: string;
+  source: string;
+  line: string;
+  requestId: string | null;
+  statusCode: number | null;
+  method: string | null;
+  path: string | null;
+}
+
+export interface TrackedErrorIssue {
+  id: string;
+  fingerprint: string;
+  title: string;
+  message: string;
+  severity: ErrorIssueSeverity;
+  category: ErrorIssueCategory;
+  service: string;
+  sources: string[];
+  latestSource: string;
+  status: ErrorIssueStatus;
+  occurrenceCount: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  statusCode: number | null;
+  method: string | null;
+  path: string | null;
+  errorName: string | null;
+  stackPreview: string | null;
+  samples: ErrorSampleEvent[];
+  acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
+  resolvedAt: string | null;
+  resolvedBy: string | null;
+  note: string | null;
+  reopenedCount: number;
+}
+
+export interface ErrorSummaryState {
+  totalTracked: number;
+  openCount: number;
+  acknowledgedCount: number;
+  resolvedCount: number;
+  ignoredCount: number;
+  criticalOpenCount: number;
+  last24hOccurrences: number;
+  lastIngestedAt: string | null;
+  sourceMode: "loki" | "docker" | "mixed" | "idle";
+  ingestError: string | null;
+}
+
 export interface PortalSnapshot {
   eventId: number;
   generatedAt: string;
@@ -190,9 +253,12 @@ export interface PortalSnapshot {
   security: SecurityState;
   auditLog: AuditEntry[];
   auditIntegrity: AuditIntegrityState;
+  errorsSummary: ErrorSummaryState;
+  recentErrors: TrackedErrorIssue[];
   syncStatus: {
     probesLastAt: string | null;
     securityLastAt: string | null;
     r2LastAt: string | null;
+    errorsLastAt: string | null;
   };
 }

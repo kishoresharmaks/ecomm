@@ -1,6 +1,8 @@
 import {
   Activity,
   AlertCircle,
+  ArrowRight,
+  Bug,
   CheckCircle2,
   Cpu,
   HardDrive,
@@ -67,13 +69,19 @@ const CATEGORY_LABELS: Record<ProbeItem["category"], string> = {
 export function OverviewTab({
   snapshot,
   isStale = false,
+  onOpenErrors,
 }: {
   snapshot: PortalSnapshot;
   isStale?: boolean;
+  onOpenErrors?: () => void;
 }) {
   const host = snapshot.host;
   const categories: ProbeItem["category"][] = ["public", "internal", "datastore", "ops"];
   const firingAlerts = snapshot.alerts.items.filter((a) => a.state === "firing");
+  const errSummary = snapshot.errorsSummary;
+  const activeIssues = (snapshot.recentErrors ?? []).filter(
+    (e) => e.status === "open" || e.status === "acknowledged",
+  );
 
   return (
     <div className="space-y-6">
@@ -149,6 +157,93 @@ export function OverviewTab({
           </div>
         </div>
       </div>
+
+      {/* Persistent Error Tracker Quick Summary */}
+      <section className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800/80 dark:bg-[#111114]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800/80">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Bug
+              className={`h-4 w-4 ${
+                errSummary.openCount > 0 ? "text-rose-500" : "text-emerald-500"
+              }`}
+            />
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              Persistent Error Store
+            </h2>
+            <span
+              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                errSummary.openCount > 0
+                  ? "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+              }`}
+            >
+              {errSummary.openCount} OPEN
+            </span>
+            {errSummary.acknowledgedCount > 0 && (
+              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                {errSummary.acknowledgedCount} ACK
+              </span>
+            )}
+            <span className="font-mono text-[11px] text-zinc-500">
+              {errSummary.last24hOccurrences} occurrences (24h) · {errSummary.totalTracked} stored
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <span className="font-mono text-[11px] text-zinc-500">
+              Synced: {formatIsoTime(errSummary.lastIngestedAt)} ({errSummary.sourceMode})
+            </span>
+            {onOpenErrors && (
+              <button
+                type="button"
+                onClick={onOpenErrors}
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-600 hover:bg-sky-500/20 dark:text-sky-400"
+              >
+                Open Error Tracker
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {activeIssues.length === 0 ? (
+          <div className="px-4 py-3 text-xs text-zinc-500">
+            Zero open application, Nginx 5xx, or infrastructure errors in persistent store.
+          </div>
+        ) : (
+          <div className="divide-y divide-zinc-200 dark:divide-zinc-800/80">
+            {activeIssues.slice(0, 4).map((issue) => (
+              <div
+                key={issue.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
+                        issue.severity === "critical"
+                          ? "border-rose-500/40 bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                          : "border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400"
+                      }`}
+                    >
+                      {issue.severity}
+                    </span>
+                    <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">
+                      {issue.title}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 truncate font-mono text-[11px] text-zinc-500">
+                    {issue.service} · last seen {formatIsoTime(issue.lastSeenAt)} · {issue.message}
+                  </div>
+                </div>
+                <span className="shrink-0 rounded bg-zinc-100 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+                  {issue.occurrenceCount}x
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Live Endpoint Probes */}
       <section className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800/80 dark:bg-[#111114]">

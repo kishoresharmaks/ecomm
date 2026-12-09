@@ -2,6 +2,7 @@ import {
   Activity,
   AlertTriangle,
   Box,
+  Bug,
   ChevronDown,
   ChevronUp,
   Cloud,
@@ -19,23 +20,25 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PortalSnapshot } from "../shared/types.js";
-import { fetchSnapshot, formatIsoTime, refreshBackups, refreshSecurity } from "./api.js";
+import { fetchSnapshot, formatIsoTime, refreshBackups, refreshSecurity, syncTrackedErrorsNow } from "./api.js";
 import { ApiExplorerTab } from "./components/ApiExplorerTab.js";
 import { BackupsTab } from "./components/BackupsTab.js";
 import { CommandPalette, type PaletteAction } from "./components/CommandPalette.js";
 import { ConfirmModal, type ConfirmState } from "./components/ConfirmModal.js";
 import { ContainersTab } from "./components/ContainersTab.js";
+import { ErrorTrackerTab } from "./components/ErrorTrackerTab.js";
 import { LogsTab } from "./components/LogsTab.js";
 import { OverviewTab } from "./components/OverviewTab.js";
 import { SecurityTab } from "./components/SecurityTab.js";
 
-type TabId = "overview" | "backups" | "security" | "containers" | "logs" | "api";
+type TabId = "overview" | "errors" | "backups" | "security" | "containers" | "logs" | "api";
 type SseConnectionState = "connected" | "reconnecting" | "disconnected";
 
 const STALE_AFTER_MS = 60_000;
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof Activity }> = [
   { id: "overview", label: "Health Matrix", icon: Activity },
+  { id: "errors", label: "Error Tracker", icon: Bug },
   { id: "backups", label: "R2 Backups", icon: Cloud },
   { id: "security", label: "Security & CSF", icon: ShieldAlert },
   { id: "containers", label: "Containers & Tools", icon: Box },
@@ -163,6 +166,20 @@ export function App() {
         section: "Navigate",
         run: () => setTab(item.id),
       })),
+      {
+        id: "sync-errors",
+        label: "Sync Persistent Error Tracker",
+        hint: "Scan API, Worker, Nginx & probe failures into errors.json",
+        section: "Errors",
+        run: () => {
+          void syncTrackedErrorsNow()
+            .then((r) => {
+              void pullSnapshot();
+              showToast(`Error tracker synced (${r.summary.openCount} open).`);
+            })
+            .catch((e) => showToast(String(e), true));
+        },
+      },
       {
         id: "sync-r2",
         label: "Sync Cloudflare R2 Snapshots Now",
@@ -333,6 +350,11 @@ export function App() {
               >
                 <Icon className="h-3.5 w-3.5" />
                 {item.label}
+                {item.id === "errors" && (snapshot?.errorsSummary.openCount ?? 0) > 0 && (
+                  <span className="rounded-full bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                    {snapshot?.errorsSummary.openCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -380,7 +402,22 @@ export function App() {
           </div>
         ) : (
           <>
-            {tab === "overview" && <OverviewTab snapshot={snapshot} isStale={isStale} />}
+            {tab === "overview" && (
+              <OverviewTab
+                snapshot={snapshot}
+                isStale={isStale}
+                onOpenErrors={() => setTab("errors")}
+              />
+            )}
+            {tab === "errors" && (
+              <ErrorTrackerTab
+                summary={snapshot.errorsSummary}
+                recentErrors={snapshot.recentErrors}
+                onConfirm={setConfirmState}
+                onToast={showToast}
+                onRefreshState={() => void pullSnapshot()}
+              />
+            )}
             {tab === "backups" && (
               <BackupsTab
                 backups={snapshot.backups}

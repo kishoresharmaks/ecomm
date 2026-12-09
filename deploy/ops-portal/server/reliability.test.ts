@@ -119,6 +119,11 @@ async function setupFixtureServer(overrides?: Partial<OpsServerDeps>) {
       aptSecurityUpdatesCount: 0,
       aptSecurityPackages: [],
     }),
+    collectErrorLogEntries: async () => ({
+      candidates: [],
+      sourceMode: "loki",
+      ingestError: null,
+    }),
     listR2SnapshotFiles: async (_cfg, id) => ({
       snapshotId: id,
       entries: [{ path: "/var/backups/indihub/daily/stamp/postgres/indihub.dump", type: "file", size: 1024, mtime: "2026-12-09T04:00:00Z" }],
@@ -532,6 +537,103 @@ describe("API routes, security boundaries, SSE & fault-isolation reliability", (
       }
       await new Promise((r) => setTimeout(r, 60));
       expect(fx.app.getSseCount()).toBe(0);
+    } finally {
+      await fx.close();
+    }
+  });
+
+  it("persists tracked errors on disk, syncs via /api/errors/sync, enforces CSRF on triage, and supports clear-resolved", async () => {
+    const { parseRawLogToErrorCandidate } = await import("./errors.js");
+    const sampleCandidate = parseRawLogToErrorCandidate({
+      ts: new Date().toISOString(),
+      stream: "indihub-api-green",
+      line: JSON.stringify({
+        level: 50,
+        time: Date.now(),
+        msg: "http.request.failed",
+        method: "POST",
+        path: "/api/orders/550e8400-e29b-41d4-a716-446655440000",
+        statusCode: 500,
+        requestId: "req-err-1",
+        err: { name: "InternalServerErrorException", message: "Payment gateway timeout" },
+      }),
+    });
+    expect(sampleCandidate).not.toBeNull();
+
+    const fx = await setupFixtureServer({
+      collectErrorLogEntries: async () => ({
+        candidates: sampleCandidate ? [sampleCandidate] : [],
+        sourceMode: "loki",
+        ingestError: null,
+      }),
+    });
+
+    try {
+      const syncRes = await fetch(`${fx.baseUrl}/api/errors/sync`, {
+        method: "POST",
+        headers: { origin: "https://dev-prod.1handindia.com" },
+      });
+      expect(syncRes.status).toBe(200);
+      const syncBody = (await syncRes.json()) as {
+        summary: { openCount: number; totalTracked: number };
+        issues: Array<{ id: string; status: string }>;
+      };
+      expect(syncBody.summary.openCount).toBe(1);
+      expect(syncBody.issues).toHaveLength(1);
+      const issueId = syncBody.issues[0].id;
+
+      // Cross-origin status mutation must be rejected
+      const csrfFail = await fetch(`${fx.baseUrl}/api/errors/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", origin: "https://evil.example" },
+        body: JSON.stringify({ id: issueId, status: "resolved" }),
+      });
+      expect(csrfFail.status).toBe(403);
+
+      // Invalid status value rejected
+      const badStatus = await fetch(`${fx.baseUrl}/api/errors/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", origin: "https://dev-prod.1handindia.com" },
+        body: JSON.stringify({ id: issueId, status: "deleted" }),
+      });
+      expect(badStatus.status).toBe(400);
+
+      // Resolve issue with operator note
+      const resolveRes = await fetch(`${fx.baseUrl}/api/errors/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", origin: "https://dev-prod.1handindia.com" },
+        body: JSON.stringify({
+          id: issueId,
+          status: "resolved",
+          note: "Fixed timeout in payment client",
+        }),
+      });
+      expect(resolveRes.status).toBe(200);
+      const resolvedJson = (await resolveRes.json()) as {
+        issue: { status: string; resolvedBy: string; note: string };
+        summary: { openCount: number; resolvedCount: number };
+      };
+      expect(resolvedJson.issue.status).toBe("resolved");
+      expect(resolvedJson.issue.resolvedBy).toBe("krishkishoreks@gmail.com");
+      expect(resolvedJson.issue.note).toBe("Fixed timeout in payment client");
+      expect(resolvedJson.summary.openCount).toBe(0);
+      expect(resolvedJson.summary.resolvedCount).toBe(1);
+
+      // Query filtered list
+      const listRes = await fetch(`${fx.baseUrl}/api/errors?status=resolved&q=Payment`);
+      expect(listRes.status).toBe(200);
+      const listJson = (await listRes.json()) as { issues: Array<{ id: string }> };
+      expect(listJson.issues.map((i) => i.id)).toContain(issueId);
+
+      // Clear resolved removes archived issue cleanly
+      const clearRes = await fetch(`${fx.baseUrl}/api/errors/clear-resolved`, {
+        method: "POST",
+        headers: { origin: "https://dev-prod.1handindia.com" },
+      });
+      expect(clearRes.status).toBe(200);
+      const clearJson = (await clearRes.json()) as { removedCount: number; summary: { totalTracked: number } };
+      expect(clearJson.removedCount).toBe(1);
+      expect(clearJson.summary.totalTracked).toBe(0);
     } finally {
       await fx.close();
     }

@@ -3,7 +3,15 @@ import fsp from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AuditEntry, BackupState, PortalSnapshot, SecurityState } from "../shared/types.js";
+import type {
+  AuditEntry,
+  BackupState,
+  ErrorIssueStatus,
+  ErrorSummaryState,
+  PortalSnapshot,
+  SecurityState,
+  TrackedErrorIssue,
+} from "../shared/types.js";
 import { sanitizeSingleLineText, validateContainerName, validateSnapshotId } from "./allowlist.js";
 import { verifyAccessRequest, verifyMutationOrigin, type AccessAuthConfig } from "./auth.js";
 import {
@@ -12,6 +20,7 @@ import {
   collectAlerts,
   collectBackupState,
   collectContainers,
+  collectErrorLogEntries,
   collectHostMetrics,
   collectProbes,
   collectSecurityState,
@@ -28,6 +37,13 @@ import {
   unblockCsfIp,
   type RuntimeConfig,
 } from "./collectors.js";
+import {
+  clearResolvedTrackedErrors,
+  ingestErrorCandidates,
+  loadErrorStore,
+  selectRecentSnapshotErrors,
+  updateTrackedErrorStatus,
+} from "./errors.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -43,6 +59,7 @@ export interface OpsServerDeps {
   collectAlerts: typeof collectAlerts;
   collectBackupState: typeof collectBackupState;
   collectSecurityState: typeof collectSecurityState;
+  collectErrorLogEntries: typeof collectErrorLogEntries;
   listR2SnapshotFiles: typeof listR2SnapshotFiles;
   triggerSystemdJob: typeof triggerSystemdJob;
   blockCsfIp: typeof blockCsfIp;
@@ -63,6 +80,7 @@ const DEFAULT_DEPS: OpsServerDeps = {
   collectAlerts,
   collectBackupState,
   collectSecurityState,
+  collectErrorLogEntries,
   listR2SnapshotFiles,
   triggerSystemdJob,
   blockCsfIp,
@@ -246,6 +264,22 @@ export function createOpsApp(options?: {
     aptSecurityPackages: [],
   };
 
+  const initialErrorsSummary: ErrorSummaryState = {
+    totalTracked: 0,
+    openCount: 0,
+    acknowledgedCount: 0,
+    resolvedCount: 0,
+    ignoredCount: 0,
+    criticalOpenCount: 0,
+    last24hOccurrences: 0,
+    lastIngestedAt: null,
+    sourceMode: "idle",
+    ingestError: null,
+  };
+
+  let lastErrorIngestMs: number | null = null;
+  let storedIssues: TrackedErrorIssue[] = [];
+
   let eventSeq = 1;
   let state: PortalSnapshot = {
     eventId: eventSeq,
@@ -269,10 +303,13 @@ export function createOpsApp(options?: {
       chainValid: true,
       lastHash: null,
     },
+    errorsSummary: initialErrorsSummary,
+    recentErrors: [],
     syncStatus: {
       probesLastAt: null,
       securityLastAt: null,
       r2LastAt: null,
+      errorsLastAt: null,
     },
   };
 
@@ -404,6 +441,39 @@ export function createOpsApp(options?: {
       broadcastSnapshot();
     } finally {
       r2SyncRunning = false;
+    }
+  }
+
+  let errorSyncRunning = false;
+  async function runErrorSyncCycle(): Promise<void> {
+    if (errorSyncRunning) return;
+    errorSyncRunning = true;
+    try {
+      const collected = await deps.collectErrorLogEntries({
+        sinceMs: lastErrorIngestMs,
+        containers: state.containers,
+        probes: state.probes,
+        backups: state.backups,
+      });
+      const updated = await ingestErrorCandidates(runtimeConfig.stateDir, collected.candidates, {
+        sourceMode: collected.sourceMode,
+        ingestError: collected.ingestError,
+      });
+      lastErrorIngestMs = updated.lastIngestedMs;
+      storedIssues = updated.issues;
+      state = {
+        ...state,
+        generatedAt: new Date().toISOString(),
+        errorsSummary: updated.summary,
+        recentErrors: selectRecentSnapshotErrors(updated.issues, 15),
+        syncStatus: {
+          ...state.syncStatus,
+          errorsLastAt: updated.summary.lastIngestedAt,
+        },
+      };
+      broadcastSnapshot();
+    } finally {
+      errorSyncRunning = false;
     }
   }
 
@@ -948,6 +1018,187 @@ export function createOpsApp(options?: {
       return;
     }
 
+    if (pathname === "/api/errors") {
+      if (method !== "GET") {
+        sendJson(res, 405, { error: "Method not allowed" });
+        return;
+      }
+      const statusFilter = reqUrl.searchParams.get("status") || "all";
+      const sevFilter = reqUrl.searchParams.get("severity") || "all";
+      const sourceFilter = (reqUrl.searchParams.get("source") || "all").trim().toLowerCase();
+      const q = (reqUrl.searchParams.get("q") || "").trim().toLowerCase();
+      const rawLimit = Number(reqUrl.searchParams.get("limit") || 150);
+      const limit = Number.isFinite(rawLimit)
+        ? Math.min(Math.max(Math.floor(rawLimit), 10), 300)
+        : 150;
+
+      if (!["all", "open", "acknowledged", "resolved", "ignored"].includes(statusFilter)) {
+        sendJson(res, 400, { error: "Invalid error status filter." });
+        return;
+      }
+      if (!["all", "critical", "error", "warn"].includes(sevFilter)) {
+        sendJson(res, 400, { error: "Invalid error severity filter." });
+        return;
+      }
+
+      const filtered = storedIssues.filter((issue) => {
+        if (statusFilter !== "all" && issue.status !== statusFilter) return false;
+        if (sevFilter !== "all" && issue.severity !== sevFilter) return false;
+        if (
+          sourceFilter !== "all" &&
+          issue.service.toLowerCase() !== sourceFilter &&
+          !issue.sources.some((s) => s.toLowerCase() === sourceFilter) &&
+          issue.category.toLowerCase() !== sourceFilter
+        ) {
+          return false;
+        }
+        if (q) {
+          const hay = [
+            issue.id,
+            issue.title,
+            issue.message,
+            issue.errorName ?? "",
+            issue.path ?? "",
+            issue.service,
+            issue.note ?? "",
+          ]
+            .join(" ")
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      sendJson(res, 200, {
+        summary: state.errorsSummary,
+        filteredTotal: filtered.length,
+        issues: filtered.slice(0, limit),
+      });
+      return;
+    }
+
+    if (pathname === "/api/errors/sync" && method === "POST") {
+      try {
+        await ensureEmptyOrSmallBody(req);
+      } catch (err) {
+        if (err instanceof PayloadTooLargeError) {
+          sendJson(res, 413, { error: err.message });
+          return;
+        }
+        throw err;
+      }
+      await runExclusiveMutation("errors:sync", res, async () => {
+        await runErrorSyncCycle();
+        await recordAudit(
+          actor,
+          "errors.sync",
+          state.errorsSummary.sourceMode,
+          true,
+          `Tracked issues: ${state.errorsSummary.openCount} open / ${state.errorsSummary.totalTracked} total`,
+        );
+        sendJson(res, 200, {
+          ok: true,
+          summary: state.errorsSummary,
+          issues: storedIssues.slice(0, 150),
+        });
+      });
+      return;
+    }
+
+    if (pathname === "/api/errors/status" && method === "POST") {
+      let body: Record<string, unknown>;
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        const status = err instanceof PayloadTooLargeError ? 413 : 400;
+        sendJson(res, status, { error: err instanceof Error ? err.message : "Invalid body" });
+        return;
+      }
+      const id = typeof body.id === "string" ? body.id.trim() : "";
+      if (!/^[a-f0-9]{8,64}$/i.test(id)) {
+        sendJson(res, 400, { error: "Field 'id' must be a valid hex issue identifier." });
+        return;
+      }
+      const nextStatus = typeof body.status === "string" ? body.status.trim() : "";
+      if (!["open", "acknowledged", "resolved", "ignored"].includes(nextStatus)) {
+        sendJson(res, 400, {
+          error: "Field 'status' must be one of: open, acknowledged, resolved, ignored.",
+        });
+        return;
+      }
+      const note = typeof body.note === "string" ? body.note : undefined;
+
+      await runExclusiveMutation("errors:mutate", res, async () => {
+        const result = await updateTrackedErrorStatus(runtimeConfig.stateDir, {
+          id,
+          status: nextStatus as ErrorIssueStatus,
+          actor,
+          note,
+        });
+        if (!result) {
+          sendJson(res, 404, { error: "Tracked error issue not found." });
+          return;
+        }
+        lastErrorIngestMs = result.snapshot.lastIngestedMs;
+        storedIssues = result.snapshot.issues;
+        state = {
+          ...state,
+          generatedAt: new Date().toISOString(),
+          errorsSummary: result.snapshot.summary,
+          recentErrors: selectRecentSnapshotErrors(result.snapshot.issues, 15),
+        };
+        await recordAudit(
+          actor,
+          "error.status",
+          result.issue.id,
+          true,
+          `Marked ${result.issue.status}${result.issue.note ? ` (${result.issue.note.slice(0, 60)})` : ""}`,
+        );
+        sendJson(res, 200, {
+          ok: true,
+          issue: result.issue,
+          summary: result.snapshot.summary,
+        });
+      });
+      return;
+    }
+
+    if (pathname === "/api/errors/clear-resolved" && method === "POST") {
+      try {
+        await ensureEmptyOrSmallBody(req);
+      } catch (err) {
+        if (err instanceof PayloadTooLargeError) {
+          sendJson(res, 413, { error: err.message });
+          return;
+        }
+        throw err;
+      }
+      await runExclusiveMutation("errors:clear", res, async () => {
+        const cleared = await clearResolvedTrackedErrors(runtimeConfig.stateDir);
+        storedIssues = cleared.snapshot.issues;
+        lastErrorIngestMs = cleared.snapshot.lastIngestedMs;
+        state = {
+          ...state,
+          generatedAt: new Date().toISOString(),
+          errorsSummary: cleared.snapshot.summary,
+          recentErrors: selectRecentSnapshotErrors(cleared.snapshot.issues, 15),
+        };
+        await recordAudit(
+          actor,
+          "errors.clear_resolved",
+          "errors.json",
+          true,
+          `Purged ${cleared.removedCount} resolved/ignored tracked issues`,
+        );
+        sendJson(res, 200, {
+          ok: true,
+          removedCount: cleared.removedCount,
+          summary: cleared.snapshot.summary,
+        });
+      });
+      return;
+    }
+
     if (pathname.startsWith("/api/")) {
       sendJson(res, 404, { error: "API route not found" });
       return;
@@ -984,10 +1235,19 @@ export function createOpsApp(options?: {
     }
 
     const loaded = await loadAuditEntries(runtimeConfig.stateDir);
+    const errorStore = await loadErrorStore(runtimeConfig.stateDir);
+    storedIssues = errorStore.issues;
+    lastErrorIngestMs = errorStore.lastIngestedMs;
     state = {
       ...state,
       auditLog: loaded.entries,
       auditIntegrity: loaded.integrity,
+      errorsSummary: errorStore.summary,
+      recentErrors: selectRecentSnapshotErrors(errorStore.issues, 15),
+      syncStatus: {
+        ...state.syncStatus,
+        errorsLastAt: errorStore.summary.lastIngestedAt,
+      },
     };
   }
 
@@ -1022,6 +1282,7 @@ export function createOpsApp(options?: {
     runFastCycle,
     runSecurityCycle,
     runSlowBackupCycle,
+    runErrorSyncCycle,
     heartbeatSse: () => {
       for (const client of sseClients) {
         if (client.res.writableEnded || client.res.destroyed) {
@@ -1051,12 +1312,13 @@ export async function startOpsServer(): Promise<void> {
     console.log(`[indihub-ops] Listening on http://${host}:${port}`);
   });
 
-  void app.runFastCycle();
+  void app.runFastCycle().then(() => app.runErrorSyncCycle());
   void app.runSecurityCycle();
   void app.runSlowBackupCycle();
 
   const fastTimer = setInterval(() => void app.runFastCycle(), 15_000);
   const secTimer = setInterval(() => void app.runSecurityCycle(), 30_000);
+  const errorTimer = setInterval(() => void app.runErrorSyncCycle(), 30_000);
   const r2Timer = setInterval(() => void app.runSlowBackupCycle(), 300_000);
   const pingTimer = setInterval(() => app.heartbeatSse(), 20_000);
 
@@ -1064,6 +1326,7 @@ export async function startOpsServer(): Promise<void> {
     console.log(`[indihub-ops] Received ${sig}, shutting down gracefully...`);
     clearInterval(fastTimer);
     clearInterval(secTimer);
+    clearInterval(errorTimer);
     clearInterval(r2Timer);
     clearInterval(pingTimer);
     app.closeAllSse();

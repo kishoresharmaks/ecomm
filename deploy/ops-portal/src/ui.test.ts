@@ -9,6 +9,7 @@ import { BackupsTab } from "./components/BackupsTab.js";
 import { CommandPalette } from "./components/CommandPalette.js";
 import { ConfirmModal } from "./components/ConfirmModal.js";
 import { ContainersTab } from "./components/ContainersTab.js";
+import { ErrorTrackerTab } from "./components/ErrorTrackerTab.js";
 import { LogsTab } from "./components/LogsTab.js";
 import { OverviewTab } from "./components/OverviewTab.js";
 import { SecurityTab } from "./components/SecurityTab.js";
@@ -142,10 +143,63 @@ const SAMPLE_SNAPSHOT: PortalSnapshot = {
     chainValid: true,
     lastHash: null,
   },
+  errorsSummary: {
+    totalTracked: 1,
+    openCount: 1,
+    acknowledgedCount: 0,
+    resolvedCount: 0,
+    ignoredCount: 0,
+    criticalOpenCount: 1,
+    last24hOccurrences: 4,
+    lastIngestedAt: "2026-12-09T05:10:00.000Z",
+    sourceMode: "loki",
+    ingestError: null,
+  },
+  recentErrors: [
+    {
+      id: "abcdef123456",
+      fingerprint: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+      title: "InternalServerErrorException — POST /api/orders",
+      message: "Database pool exhausted",
+      severity: "critical",
+      category: "api",
+      service: "indihub-api",
+      sources: ["indihub-api-green"],
+      latestSource: "indihub-api-green",
+      status: "open",
+      occurrenceCount: 4,
+      firstSeenAt: "2026-12-09T05:00:00.000Z",
+      lastSeenAt: "2026-12-09T05:10:00.000Z",
+      statusCode: 500,
+      method: "POST",
+      path: "/api/orders",
+      errorName: "InternalServerErrorException",
+      stackPreview: "Error: Database pool exhausted\n  at OrdersService.create (orders.service.ts:42:11)",
+      samples: [
+        {
+          eventKey: "evt-1",
+          timestamp: "2026-12-09T05:10:00.000Z",
+          source: "indihub-api-green",
+          line: '{"level":50,"msg":"http.request.failed"}',
+          requestId: "req-123",
+          statusCode: 500,
+          method: "POST",
+          path: "/api/orders",
+        },
+      ],
+      acknowledgedAt: null,
+      acknowledgedBy: null,
+      resolvedAt: null,
+      resolvedBy: null,
+      note: null,
+      reopenedCount: 0,
+    },
+  ],
   syncStatus: {
     probesLastAt: "2026-12-09T05:10:00.000Z",
     securityLastAt: "2026-12-09T05:10:00.000Z",
     r2LastAt: "2026-12-09T05:24:00.000Z",
+    errorsLastAt: "2026-12-09T05:10:00.000Z",
   },
 };
 
@@ -164,6 +218,7 @@ describe("Frontend formatting helpers & component SSR smoke coverage", () => {
     const appHtml = renderToStaticMarkup(createElement(App));
     expect(appHtml).toContain("1HandIndia DevOps &amp; Security Console");
     expect(appHtml).toContain("Health Matrix");
+    expect(appHtml).toContain("Error Tracker");
     expect(appHtml).toContain("R2 Backups");
     expect(appHtml).toContain("Security &amp; CSF");
     expect(appHtml).toContain("Containers &amp; Tools");
@@ -174,8 +229,23 @@ describe("Frontend formatting helpers & component SSR smoke coverage", () => {
       createElement(OverviewTab, { snapshot: SAMPLE_SNAPSHOT, isStale: true }),
     );
     expect(overviewHtml).toContain("Public Storefront (1handindia.com)");
+    expect(overviewHtml).toContain("Persistent Error Store");
+    expect(overviewHtml).toContain("Database pool exhausted");
     expect(overviewHtml).toContain("slot:green");
     expect(overviewHtml).toContain("(stale)");
+
+    const errorTrackerHtml = renderToStaticMarkup(
+      createElement(ErrorTrackerTab, {
+        summary: SAMPLE_SNAPSHOT.errorsSummary,
+        recentErrors: SAMPLE_SNAPSHOT.recentErrors,
+        onConfirm: () => undefined,
+        onToast: () => undefined,
+        onRefreshState: () => undefined,
+      }),
+    );
+    expect(errorTrackerHtml).toContain("InternalServerErrorException");
+    expect(errorTrackerHtml).toContain("Stack Trace Preview");
+    expect(errorTrackerHtml).toContain("INGEST: LOKI");
 
     const backupsHtml = renderToStaticMarkup(
       createElement(BackupsTab, {
