@@ -94,7 +94,7 @@ test_one_db() {
 
   sudo -u postgres dropdb -p 5432 --if-exists "$scratch_db"
   sudo -u postgres createdb -p 5432 "$scratch_db"
-  sudo -u postgres pg_restore -p 5432 --no-owner --no-acl --exit-on-error --dbname="$scratch_db" "$dump_file"
+  sudo -u postgres pg_restore -p 5432 -Fc --no-owner --no-acl --exit-on-error --dbname="$scratch_db" < "$dump_file"
 
   local tcnt ucnt
   tcnt="$(sudo -u postgres psql -p 5432 -tAc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public'" "$scratch_db")"
