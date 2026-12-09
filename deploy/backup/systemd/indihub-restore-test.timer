@@ -1,0 +1,10 @@
+[Unit]
+Description=Run 1HandIndia Monthly pg_restore Drill on the 1st at 03:15 AM IST
+
+[Timer]
+OnCalendar=*-*-01 03:15:00 Asia/Kolkata
+Persistent=true
+AccuracySec=5m
+
+[Install]
+WantedBy=timers.target

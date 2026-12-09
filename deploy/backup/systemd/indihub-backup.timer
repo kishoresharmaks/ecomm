@@ -1,0 +1,10 @@
+[Unit]
+Description=Run 1HandIndia Daily Backup at 02:15 AM IST
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 Asia/Kolkata
+Persistent=true
+AccuracySec=1m
+
+[Install]
+WantedBy=timers.target

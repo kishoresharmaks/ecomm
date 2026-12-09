@@ -1,0 +1,13 @@
+[Unit]
+Description=1HandIndia Daily Encrypted Backup (PostgreSQL + Storage + Secrets to Cloudflare R2)
+After=network-online.target postgresql.service docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/indihub-backup
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+StandardOutput=journal
+StandardError=journal

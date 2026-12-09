@@ -15,13 +15,15 @@ mkdir -p \
   "$MON_DIR/loki-data/compactor" \
   "$MON_DIR/loki-data/tsdb-index" \
   "$MON_DIR/loki-data/tsdb-cache" \
-  "$MON_DIR/promtail-positions"
+  "$MON_DIR/promtail-positions" \
+  "$MON_DIR/textfile"
 chmod 700 \
   "$MON_DIR" \
   "$MON_DIR/prometheus-data" \
   "$MON_DIR/grafana-data" \
   "$MON_DIR/loki-data" \
   "$MON_DIR/promtail-positions"
+chmod 755 "$MON_DIR/textfile"
 
 python3 - "$ENV_FILE" "$MON_ENV" <<'PY'
 import pathlib, re, secrets, sys, urllib.parse

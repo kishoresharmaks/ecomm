@@ -108,3 +108,30 @@ groups:
         annotations:
           summary: "Host CPU usage above 90%"
           description: "Average CPU utilization across indihub-vps exceeded 90% for 5 minutes."
+
+      - alert: BackupFailed
+        expr: (indihub_backup_last_status or vector(1)) < 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "1HandIndia daily backup failed"
+          description: "The scheduled 1HandIndia backup reported indihub_backup_last_status == 0. Inspect journalctl -u indihub-backup."
+
+      - alert: BackupStale
+        expr: ((((time() - indihub_backup_last_success_timestamp) / 3600) * (indihub_backup_last_success_timestamp > 0)) or vector(0)) > 26
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No successful 1HandIndia backup in over 26 hours"
+          description: "Check indihub-backup.timer and Cloudflare R2 connectivity on indihub-vps."
+
+      - alert: RestoreTestFailed
+        expr: (indihub_restore_test_last_status or vector(1)) < 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "1HandIndia monthly pg_restore verification failed"
+          description: "The automated pg_restore drill failed into scratch DB. Inspect journalctl -u indihub-restore-test."

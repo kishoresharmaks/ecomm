@@ -581,3 +581,147 @@ groups:
                   query: { params: [B] }
                   reducer: { type: last }
                   type: evaluator
+
+      - uid: indihub_backup_failed
+        title: Daily Backup Failed
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "1HandIndia daily backup failed"
+          description: "indihub_backup_last_status reported 0 on indihub-vps. Inspect journalctl -u indihub-backup."
+        labels:
+          severity: critical
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            queryType: ""
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              datasource: { type: prometheus, uid: prometheus }
+              expr: indihub_backup_last_status or vector(1)
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            queryType: ""
+            relativeTimeRange: { from: 0, to: 0 }
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              reducer: last
+              settings: { mode: dropNN }
+              type: reduce
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            queryType: ""
+            relativeTimeRange: { from: 0, to: 0 }
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              type: threshold
+              refId: C
+              conditions:
+                - evaluator: { params: [1], type: lt }
+                  operator: { type: and }
+                  query: { params: [B] }
+                  reducer: { type: last }
+                  type: evaluator
+
+      - uid: indihub_backup_stale
+        title: Backup Overdue (> 26 Hours)
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "No successful 1HandIndia backup in over 26 hours"
+          description: "Check indihub-backup.timer and Cloudflare R2 push on indihub-vps."
+        labels:
+          severity: critical
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            queryType: ""
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              datasource: { type: prometheus, uid: prometheus }
+              expr: (((time() - indihub_backup_last_success_timestamp) / 3600) * (indihub_backup_last_success_timestamp > 0)) or vector(0)
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            queryType: ""
+            relativeTimeRange: { from: 0, to: 0 }
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              reducer: last
+              settings: { mode: dropNN }
+              type: reduce
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            queryType: ""
+            relativeTimeRange: { from: 0, to: 0 }
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              type: threshold
+              refId: C
+              conditions:
+                - evaluator: { params: [26], type: gt }
+                  operator: { type: and }
+                  query: { params: [B] }
+                  reducer: { type: last }
+                  type: evaluator
+
+      - uid: indihub_restore_test_failed
+        title: Monthly pg_restore Verification Failed
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "1HandIndia monthly pg_restore verification failed"
+          description: "Automated restore test into scratch database failed. Inspect journalctl -u indihub-restore-test."
+        labels:
+          severity: critical
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            queryType: ""
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              datasource: { type: prometheus, uid: prometheus }
+              expr: indihub_restore_test_last_status or vector(1)
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            queryType: ""
+            relativeTimeRange: { from: 0, to: 0 }
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              reducer: last
+              settings: { mode: dropNN }
+              type: reduce
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            queryType: ""
+            relativeTimeRange: { from: 0, to: 0 }
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              type: threshold
+              refId: C
+              conditions:
+                - evaluator: { params: [1], type: lt }
+                  operator: { type: and }
+                  query: { params: [B] }
+                  reducer: { type: last }
+                  type: evaluator

@@ -1,0 +1,12 @@
+[Unit]
+Description=1HandIndia Monthly Automated pg_restore Verification Drill
+After=postgresql.service indihub-backup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/indihub-restore-test
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+StandardOutput=journal
+StandardError=journal

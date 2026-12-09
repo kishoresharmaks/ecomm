@@ -102,6 +102,7 @@ describe("Docker public web environment boundary", () => {
     expect(composeMonitoring).toContain("127.0.0.1:9091");
     expect(composeMonitoring).toContain("--listen_ip=127.0.0.1");
     expect(composeMonitoring).toContain("--web.listen-address=127.0.0.1:9100");
+    expect(composeMonitoring).toContain("--collector.textfile.directory=/textfile");
     expect(composeMonitoring).toContain("--web.listen-address=127.0.0.1:9121");
     expect(composeMonitoring).toContain("--web.listen-address=127.0.0.1:9187");
     expect(composeMonitoring).toContain("--web.listen-address=127.0.0.1:9115");
